@@ -12,6 +12,7 @@ COPY test ./test
 
 RUN chmod +x scripts/start.sh && npx hardhat compile
 
-EXPOSE 8545
+ENV PORT=80
+EXPOSE 80
 
 CMD ["sh", "scripts/start.sh"]

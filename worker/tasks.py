@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import os
 import random
 import time
 from typing import Any
@@ -113,9 +114,9 @@ def execute_image_task(
     canonical_bytes = header + bytes(raw)
     output_hash = hashlib.sha256(canonical_bytes).hexdigest()
 
-    # Optional realistic compute pacing for the flagship demo so live topology animations
+    # Optional realistic compute pacing for local Docker demos so live topology animations
     # and mid-flight worker failure recovery are clearly observable in real time.
-    if payload.get("is_demo"):
+    if payload.get("is_demo") and not os.getenv("VERCEL"):
         time.sleep(0.32)
 
     # Generate small PNG preview thumbnail for Task Inspector UI

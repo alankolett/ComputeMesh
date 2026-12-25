@@ -6,6 +6,11 @@ export function connectEventStream(
   onStatusChange: (connected: boolean) => void
 ): () => void {
   const configured = import.meta.env.VITE_WS_URL;
+  // Vercel serverless functions do not maintain persistent WebSockets; fall back cleanly to polling.
+  if (!configured && window.location.hostname.endsWith(".vercel.app")) {
+    onStatusChange(false);
+    return () => {};
+  }
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const wsUrl = configured || `${protocol}//${window.location.host}/ws`;
 

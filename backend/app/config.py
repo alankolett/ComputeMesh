@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import List
 
@@ -22,6 +23,7 @@ class Settings(BaseSettings):
     seed_admin_email: str = "admin@computemesh.local"
     seed_admin_password: str = "computemesh-local-admin"
 
+    heartbeat_monitor_enabled: bool | None = None
     heartbeat_interval_seconds: float = 2.0
     heartbeat_timeout_seconds: float = 6.0
     monitor_poll_interval_seconds: float = 1.5
@@ -32,6 +34,9 @@ class Settings(BaseSettings):
     simulated_credit_rate_per_task: int = 10
 
     blockchain_enabled: bool = True
+    # Injected at runtime by Vercel Services bindings.
+    contracts_url: str = ""
+    worker_url: str = ""
     hardhat_rpc_url: str = "http://hardhat:8545"
     chain_id: int = 31337
     deployment_info_path: str = "/shared/contracts/deployment.json"
@@ -46,6 +51,46 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def resolved_database_url(self) -> str:
+        env_url = os.getenv("DATABASE_URL")
+        if env_url:
+            return env_url
+        if os.getenv("VERCEL") and self.database_url == "sqlite:///./computemesh.db":
+            return "sqlite:////tmp/computemesh.db"
+        return self.database_url
+
+    @property
+    def resolved_queue_backend(self) -> str:
+        explicit = os.getenv("QUEUE_BACKEND")
+        if explicit:
+            return explicit.lower()
+        if os.getenv("VERCEL") and not os.getenv("REDIS_URL"):
+            return "vercel"
+        return self.queue_backend.lower()
+
+    @property
+    def resolved_worker_url(self) -> str:
+        bound = os.getenv("WORKER_URL") or self.worker_url
+        return bound.rstrip("/")
+
+    @property
+    def resolved_hardhat_rpc_url(self) -> str:
+        # Read runtime-injected CONTRACTS_URL first (Vercel Services binding), then configured fallback.
+        bound = os.getenv("CONTRACTS_URL") or self.contracts_url
+        return (bound or self.hardhat_rpc_url).rstrip("/")
+
+    @property
+    def should_run_heartbeat_monitor(self) -> bool:
+        if self.heartbeat_monitor_enabled is not None:
+            return self.heartbeat_monitor_enabled
+        if self.app_env == "test":
+            return False
+        # Disable infinite background loop on Vercel serverless functions unless explicitly opted in.
+        if os.getenv("VERCEL"):
+            return False
+        return True
 
 
 @lru_cache

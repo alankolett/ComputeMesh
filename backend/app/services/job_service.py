@@ -119,6 +119,12 @@ def create_job(
     db.commit()
     db.refresh(job)
 
+    # In Vercel Services mode (no external Redis), execute immediately via the bound `worker` service.
+    from app.queue.http_worker_adapter import drain_vercel_queue
+
+    drain_vercel_queue(db, queue)
+    db.refresh(job)
+
     broadcaster.publish(
         "job_created",
         {

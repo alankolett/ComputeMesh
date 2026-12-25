@@ -65,7 +65,7 @@ def trigger_task_verification(
     worker = db.get(Worker, task.assigned_worker_id) if task.assigned_worker_id else None
     worker_name = worker.name if worker else "worker-unknown"
 
-    return schedule_task_verification(
+    record = schedule_task_verification(
         db=db,
         queue=get_queue_adapter(),
         task=task,
@@ -74,3 +74,8 @@ def trigger_task_verification(
         primary_hash=task.canonical_hash,
         inject_tamper=payload.inject_tamper,
     )
+    from app.queue.http_worker_adapter import drain_vercel_queue
+
+    drain_vercel_queue(db, get_queue_adapter())
+    db.refresh(record)
+    return record

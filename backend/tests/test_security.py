@@ -33,3 +33,25 @@ def test_aws_lambda_adapter_disabled_by_default():
     assert adapter.is_configured() is False
     status = adapter.status()
     assert status["enabled"] is False
+
+
+def test_contracts_url_binding_precedence(monkeypatch):
+    from app.config import Settings
+
+    s = Settings(hardhat_rpc_url="http://hardhat:8545")
+    monkeypatch.delenv("CONTRACTS_URL", raising=False)
+    assert s.resolved_hardhat_rpc_url == "http://hardhat:8545"
+
+    monkeypatch.setenv("CONTRACTS_URL", "https://contracts-internal.vercel.local/")
+    assert s.resolved_hardhat_rpc_url == "https://contracts-internal.vercel.local"
+
+
+def test_vercel_env_disables_background_monitor(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("VERCEL", "1")
+    s = Settings(app_env="production")
+    assert s.should_run_heartbeat_monitor is False
+
+    s_opt_in = Settings(app_env="production", heartbeat_monitor_enabled=True)
+    assert s_opt_in.should_run_heartbeat_monitor is True

@@ -9,12 +9,13 @@ from app.config import get_settings
 
 settings = get_settings()
 
+db_url = settings.resolved_database_url
 connect_args = {}
-if settings.database_url.startswith("sqlite"):
+if db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
 
 engine = create_engine(
-    settings.database_url,
+    db_url,
     pool_pre_ping=True,
     future=True,
     connect_args=connect_args,

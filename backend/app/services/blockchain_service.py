@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from web3 import Web3
@@ -17,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class BlockchainService:
-    """Backend service interacting with ComputeMeshRegistry on local Hardhat."""
+    """Backend service interacting with ComputeMeshRegistry on Hardhat (local or bound service)."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -25,17 +26,31 @@ class BlockchainService:
         self._contract = None
         self._deployment: dict[str, Any] | None = None
 
+    def _fetch_deployment(self, rpc_url: str) -> dict[str, Any] | None:
+        deployment_path = Path(self.settings.deployment_info_path)
+        if deployment_path.exists():
+            return json.loads(deployment_path.read_text(encoding="utf-8"))
+        # Fallback for Vercel Services (no shared volume): fetch over the bound CONTRACTS_URL.
+        try:
+            resp = httpx.get(f"{rpc_url}/deployment.json", timeout=2.5)
+            if resp.status_code == 200:
+                return resp.json()
+        except Exception as exc:
+            logger.debug("Could not fetch deployment.json from %s: %s", rpc_url, exc)
+        return self._deployment
+
     def _load_connection(self) -> tuple[Web3 | None, Any | None, dict[str, Any] | None]:
-        if not self.settings.blockchain_enabled:
+        settings = get_settings()
+        if not settings.blockchain_enabled:
             return None, None, None
 
-        deployment_path = Path(self.settings.deployment_info_path)
-        if not deployment_path.exists():
+        rpc_url = settings.resolved_hardhat_rpc_url
+        deployment = self._fetch_deployment(rpc_url)
+        if not deployment:
             return None, None, None
 
         try:
-            deployment = json.loads(deployment_path.read_text(encoding="utf-8"))
-            w3 = Web3(Web3.HTTPProvider(self.settings.hardhat_rpc_url, request_kwargs={"timeout": 5}))
+            w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 2.5}))
             if not w3.is_connected():
                 return None, None, deployment
             address = Web3.to_checksum_address(deployment["address"])
@@ -49,7 +64,7 @@ class BlockchainService:
             self._deployment = deployment
             return w3, contract, deployment
         except Exception as exc:
-            logger.warning("Blockchain connection unavailable: %s", exc)
+            logger.warning("Blockchain connection unavailable (%s): %s", rpc_url, exc)
             return None, None, None
 
     def get_status(self) -> dict[str, Any]:

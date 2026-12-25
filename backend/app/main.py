@@ -62,16 +62,36 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     broadcaster.bind_loop(asyncio.get_running_loop())
 
-    # Ensure tables exist (useful for SQLite/test runs; Postgres uses Alembic in CMD)
-    if settings.database_url.startswith("sqlite"):
+    # Ensure tables exist (useful for SQLite/test runs and Vercel ephemeral /tmp SQLite)
+    if settings.resolved_database_url.startswith("sqlite"):
         Base.metadata.create_all(bind=engine)
 
     with SessionLocal() as db:
         ensure_seed_user(db)
+        if settings.resolved_queue_backend == "vercel":
+            from sqlalchemy import select
+            from app.models import Worker
+            from app.schemas import WorkerRegisterRequest
+            from app.services.worker_service import register_worker
+
+            if not db.scalars(select(Worker)).first():
+                for idx in range(1, 6):
+                    register_worker(
+                        db,
+                        WorkerRegisterRequest(
+                            name=f"worker-{idx}",
+                            hostname=f"vercel-worker-{idx}",
+                            concurrency=2,
+                            capabilities={
+                                "mode": "vercel-http-worker",
+                                "canonical_hash": "CM1-sha256",
+                            },
+                        ),
+                    )
 
     stop_event = asyncio.Event()
     monitor_task = None
-    if settings.app_env != "test":
+    if settings.should_run_heartbeat_monitor:
         monitor_task = asyncio.create_task(_heartbeat_monitor_loop(stop_event))
 
     logger.info("ComputeMesh API ready (queue=%s)", settings.queue_backend)
