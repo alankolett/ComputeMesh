@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import type { DashboardOverview, Job, LiveEvent, PageKey } from "./types";
+import type { DashboardOverview, Job, LiveEvent, PageKey, Worker } from "./types";
 import { api } from "./lib/api";
 import { connectEventStream } from "./lib/stream";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
+import { CommandPalette } from "./components/CommandPalette";
 import { OverviewPage } from "./pages/OverviewPage";
 import { TopologyPage } from "./pages/TopologyPage";
 import { JobsPage } from "./pages/JobsPage";
@@ -22,6 +23,8 @@ export const App: React.FC = () => {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -40,7 +43,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     refresh();
-    const poll = window.setInterval(refresh, 2500);
+    const poll = window.setInterval(refresh, 3000);
     return () => window.clearInterval(poll);
   }, [refresh]);
 
@@ -61,6 +64,20 @@ export const App: React.FC = () => {
     );
   }, [refresh]);
 
+  // Global Cmd+K / Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+      } else if (e.key === "Escape") {
+        setCommandOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const demoRunning = Boolean(latestDemo && ["queued", "running", "verifying"].includes(latestDemo.status));
 
   const handleRunDemo = async () => {
@@ -75,6 +92,21 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleToggleWorker = async (worker: Worker) => {
+    try {
+      if (worker.status === "offline" || worker.simulated_disconnect) {
+        await api.reconnectWorker(worker.id);
+        showToast(`Reconnect signal sent to ${worker.name}.`);
+      } else {
+        await api.disconnectWorker(worker.id, 30, "Command Palette disconnect simulation");
+        showToast(`Disconnect simulation triggered on ${worker.name}.`);
+      }
+      refresh();
+    } catch (err) {
+      showToast(`Worker action failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const navigate = (nextPage: PageKey, jobId?: string) => {
     if (jobId) setSelectedJobId(jobId);
     setPage(nextPage);
@@ -86,19 +118,28 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-slate-100">
+    <div className="app-backdrop flex h-screen overflow-hidden text-slate-100">
       <Sidebar
         active={page}
         onSelect={setPage}
         onlineWorkers={overview?.metrics.online_workers ?? 0}
         totalWorkers={overview?.metrics.total_workers ?? 0}
         wsConnected={wsConnected}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar page={page} onRefresh={refresh} onRunDemo={handleRunDemo} demoRunning={demoRunning} />
+        <TopBar
+          page={page}
+          onRefresh={refresh}
+          onRunDemo={handleRunDemo}
+          onOpenCommand={() => setCommandOpen(true)}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          demoRunning={demoRunning}
+        />
 
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
           {page === "overview" && (
             <OverviewPage
               data={overview}
@@ -135,8 +176,17 @@ export const App: React.FC = () => {
         </main>
       </div>
 
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={setPage}
+        onRunDemo={handleRunDemo}
+        workers={overview?.workers || []}
+        onDisconnectWorker={handleToggleWorker}
+      />
+
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-md border border-sky-500/40 bg-[#0f1722] px-4 py-2.5 text-xs font-medium text-sky-200 shadow-xl">
+        <div className="animate-view fixed bottom-5 right-5 z-50 rounded-lg border border-sky-400/30 bg-[#0d1521]/95 px-4 py-2.5 text-xs font-medium text-sky-200 shadow-2xl backdrop-blur">
           {toast}
         </div>
       )}

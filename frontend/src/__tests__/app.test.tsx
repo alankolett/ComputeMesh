@@ -80,7 +80,7 @@ describe("ComputeMesh UI components", () => {
 
   it("renders all 8 navigation pages in Sidebar", async () => {
     render(<App />);
-    expect(screen.getByText("Overview")).toBeInTheDocument();
+    expect(screen.getAllByText("Overview").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Live Topology")).toBeInTheDocument();
     expect(screen.getByText("Job Explorer")).toBeInTheDocument();
     expect(screen.getByText("Task Details")).toBeInTheDocument();
@@ -90,6 +90,6 @@ describe("ComputeMesh UI components", () => {
     expect(screen.getByText("Benchmarks")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Blockchain Ledger"));
-    expect(await screen.findByText(/Simulated Credits Notice/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Simulated Credits Only/i)).toBeInTheDocument();
   });
 });

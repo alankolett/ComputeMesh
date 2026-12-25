@@ -8,6 +8,7 @@ interface TopologyCanvasProps {
   queueDepth: number;
   blockchainConnected: boolean;
   height?: number;
+  selectedWorkerId?: string | null;
   onWorkerClick?: (worker: Worker) => void;
 }
 
@@ -16,7 +17,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   events,
   queueDepth,
   blockchainConnected,
-  height = 330,
+  height = 310,
+  selectedWorkerId,
   onWorkerClick,
 }) => {
   const wList = workers.length > 0 ? workers.slice(0, 6) : [];
@@ -24,67 +26,51 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   const viewH = height;
   const centerY = viewH / 2;
 
-  const ctrlX = 88;
-  const queueX = 262;
-  const workerX = 548;
-  const chainX = 824;
+  const ctrlX = 86;
+  const queueX = 270;
+  const workerX = 556;
+  const chainX = 830;
 
-  // Determine recently active worker names from live events for animated packets
   const recentActive = new Map<string, string>();
-  events.slice(-18).forEach((e) => {
+  events.slice(-24).forEach((e) => {
     const wn = String(e.data?.worker_name || e.data?.from_worker || "");
     if (!wn) return;
     if (e.type === "task_requeued") recentActive.set(wn, "#f59e0b");
     else if (e.type === "task_completed") recentActive.set(wn, "#10b981");
-    else if (e.type === "task_started") recentActive.set(wn, "#38bdf8");
+    else if (e.type === "task_started") recentActive.set(wn, "#e4e4e7");
   });
 
-  const spacing = wList.length > 1 ? Math.min(58, (viewH - 72) / (wList.length - 1)) : 0;
+  const spacing = wList.length > 1 ? Math.min(54, (viewH - 56) / (wList.length - 1)) : 0;
   const startY = centerY - ((wList.length - 1) * spacing) / 2;
 
   return (
     <div className="w-full overflow-hidden">
-      <svg viewBox={`0 0 ${viewW} ${viewH}`} className="h-auto w-full" role="img" aria-label="Worker topology">
-        <defs>
-          <marker id="arrow-cyan" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
-            <path d="M0,0 L6,3 L0,6 Z" fill="#38bdf8" />
-          </marker>
-        </defs>
+      <svg viewBox={`0 0 ${viewW} ${viewH}`} className="h-auto w-full" role="img" aria-label="Cluster topology">
+        {/* Control -> Queue */}
+        <line x1={ctrlX + 62} y1={centerY} x2={queueX - 60} y2={centerY} stroke="#2c2c32" strokeWidth="1.2" />
+        {queueDepth > 0 && (
+          <line
+            x1={ctrlX + 62}
+            y1={centerY}
+            x2={queueX - 60}
+            y2={centerY}
+            stroke="#fafafa"
+            strokeWidth="1.2"
+            strokeDasharray="4 6"
+            className="animate-dash-flow"
+          />
+        )}
 
-        {/* Control plane -> Queue */}
-        <path
-          d={`M ${ctrlX + 64} ${centerY} L ${queueX - 60} ${centerY}`}
-          stroke="#263344"
-          strokeWidth="2"
-        />
-        <path
-          d={`M ${ctrlX + 64} ${centerY} L ${queueX - 60} ${centerY}`}
-          stroke="#38bdf8"
-          strokeWidth="1.8"
-          strokeDasharray="6 6"
-          className={queueDepth > 0 ? "animate-dash-flow" : "opacity-30"}
-        />
-
-        {/* Control plane -> Blockchain */}
-        <path
-          d={`M ${ctrlX} ${centerY - 36} C ${ctrlX} 22, ${chainX} 22, ${chainX} ${centerY - 38}`}
-          fill="none"
-          stroke={blockchainConnected ? "#10b981" : "#334155"}
-          strokeWidth="1.2"
-          strokeDasharray="4 6"
-          opacity={blockchainConnected ? 0.5 : 0.3}
-        />
-
-        {/* Queue -> Workers links */}
+        {/* Queue -> Workers -> Registry */}
         {wList.map((worker, i) => {
           const wy = startY + i * spacing;
           const isOnline = worker.status === "online";
-          const isDegraded = worker.status === "degraded";
           const isOffline = worker.status === "offline";
-          const stroke = isOffline ? "#ef4444" : isDegraded ? "#f59e0b" : worker.active_tasks > 0 ? "#38bdf8" : "#253142";
-          const pathD = `M ${queueX + 60} ${centerY} C ${queueX + 118} ${centerY}, ${workerX - 180} ${wy}, ${workerX - 122} ${wy}`;
-          const packetColor = recentActive.get(worker.name);
-          const ledgerPath = `M ${workerX + 122} ${wy} C ${workerX + 165} ${wy}, ${chainX - 80} ${centerY}, ${chainX - 48} ${centerY}`;
+          const isDegraded = worker.status === "degraded";
+          const pathD = `M ${queueX + 60} ${centerY} C ${queueX + 125} ${centerY}, ${workerX - 185} ${wy}, ${workerX - 122} ${wy}`;
+          const chainPath = `M ${workerX + 122} ${wy} C ${workerX + 170} ${wy}, ${chainX - 85} ${centerY}, ${chainX - 52} ${centerY}`;
+          const stroke = isOffline ? "#7f1d1d" : isDegraded ? "#78350f" : worker.active_tasks > 0 ? "#a1a1aa" : "#27272a";
+          const dotColor = recentActive.get(worker.name);
 
           return (
             <g key={worker.id}>
@@ -92,66 +78,58 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
                 d={pathD}
                 fill="none"
                 stroke={stroke}
-                strokeWidth={worker.active_tasks > 0 ? 2 : 1.4}
-                strokeDasharray={isOffline ? "4 5" : worker.active_tasks > 0 ? "8 5" : undefined}
-                opacity={isOffline ? 0.55 : 0.85}
-                className={worker.active_tasks > 0 && isOnline ? "animate-dash-flow" : ""}
+                strokeWidth="1.1"
+                strokeDasharray={isOffline ? "3 4" : undefined}
               />
-              {packetColor && isOnline && (
-                <circle r="3.5" fill={packetColor}>
-                  <animateMotion dur="1.3s" repeatCount="indefinite" path={pathD} />
+              {dotColor && isOnline && (
+                <circle r="2.5" fill={dotColor}>
+                  <animateMotion dur="1.4s" repeatCount="indefinite" path={pathD} />
                 </circle>
               )}
-              <path
-                d={ledgerPath}
-                fill="none"
-                stroke={isOnline ? "#1f2937" : "#171d26"}
-                strokeWidth="1"
-              />
+              <path d={chainPath} fill="none" stroke="#1f1f24" strokeWidth="1" />
             </g>
           );
         })}
 
-        {/* Control Plane Node */}
+        {/* Control plane node */}
         <g transform={`translate(${ctrlX}, ${centerY})`}>
-          <rect x="-64" y="-36" width="128" height="72" rx="8" fill="#121821" stroke="#2c3a4f" strokeWidth="1.5" />
-          <text x="0" y="-11" textAnchor="middle" fill="#38bdf8" fontSize="9.5" fontFamily="JetBrains Mono">
-            CONTROL PLANE
+          <rect x="-62" y="-32" width="124" height="64" rx="5" fill="#141417" stroke="#2c2c32" strokeWidth="1" />
+          <text x="-50" y="-6" fill="#fafafa" fontSize="11.5" fontFamily="IBM Plex Sans" fontWeight="500">
+            fastapi
           </text>
-          <text x="0" y="7" textAnchor="middle" fill="#e6edf3" fontSize="12" fontWeight="600">
-            FastAPI API
-          </text>
-          <text x="0" y="22" textAnchor="middle" fill="#64748b" fontSize="9.5" fontFamily="JetBrains Mono">
-            Heartbeat Monitor
+          <text x="-50" y="12" fill="#71717a" fontSize="9.5" fontFamily="JetBrains Mono">
+            control plane
           </text>
         </g>
 
-        {/* Queue Node */}
+        {/* Broker node */}
         <g transform={`translate(${queueX}, ${centerY})`}>
-          <rect x="-60" y="-36" width="120" height="72" rx="8" fill="#121821" stroke="#2c3a4f" strokeWidth="1.5" />
-          <text x="0" y="-11" textAnchor="middle" fill="#f59e0b" fontSize="9.5" fontFamily="JetBrains Mono">
-            TASK BROKER
+          <rect x="-60" y="-32" width="120" height="64" rx="5" fill="#141417" stroke="#2c2c32" strokeWidth="1" />
+          <text x="-48" y="-6" fill="#fafafa" fontSize="11.5" fontFamily="IBM Plex Sans" fontWeight="500">
+            redis + rq
           </text>
-          <text x="0" y="7" textAnchor="middle" fill="#e6edf3" fontSize="12" fontWeight="600">
-            Redis + RQ
-          </text>
-          <text x="0" y="22" textAnchor="middle" fill="#94a3b8" fontSize="9.5" fontFamily="JetBrains Mono">
-            depth: {queueDepth}
+          <text x="-48" y="12" fill="#71717a" fontSize="9.5" fontFamily="JetBrains Mono">
+            queued: {queueDepth}
           </text>
         </g>
 
-        {/* Worker Nodes */}
+        {/* Worker nodes */}
         {wList.length === 0 ? (
-          <text x={workerX} y={centerY} textAnchor="middle" fill="#64748b" fontSize="12" fontFamily="JetBrains Mono">
-            No workers registered yet
+          <text x={workerX} y={centerY} textAnchor="middle" fill="#52525b" fontSize="11" fontFamily="JetBrains Mono">
+            no workers connected
           </text>
         ) : (
           wList.map((worker, i) => {
             const wy = startY + i * spacing;
-            const isOnline = worker.status === "online";
-            const isDegraded = worker.status === "degraded";
-            const border = isOnline ? (worker.active_tasks > 0 ? "#38bdf8" : "#10b981") : isDegraded ? "#f59e0b" : "#ef4444";
-            const dot = isOnline ? "#10b981" : isDegraded ? "#f59e0b" : "#ef4444";
+            const isSelected = selectedWorkerId === worker.id;
+            const dot =
+              worker.status === "online" ? "#10b981" : worker.status === "degraded" ? "#f59e0b" : "#ef4444";
+            const border = isSelected
+              ? "#fafafa"
+              : worker.status === "offline"
+                ? "#7f1d1d"
+                : "#26262b";
+            const slots = Math.min(worker.concurrency, 4);
 
             return (
               <g
@@ -162,59 +140,61 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               >
                 <rect
                   x="-122"
-                  y="-22"
+                  y="-20"
                   width="244"
-                  height="44"
-                  rx="7"
-                  fill={worker.status === "offline" ? "#1a1114" : "#111720"}
+                  height="40"
+                  rx="5"
+                  fill={isSelected ? "#1c1c21" : "#121215"}
                   stroke={border}
-                  strokeWidth="1.2"
+                  strokeWidth="1"
                 />
-                <circle cx="-106" cy="0" r="4" fill={dot} />
-                <text x="-94" y="-3" fill="#e6edf3" fontSize="11.5" fontFamily="JetBrains Mono" fontWeight="600">
+                <circle cx="-106" cy="0" r="3" fill={dot} />
+                <text x="-94" y="-3" fill="#f4f4f5" fontSize="11" fontFamily="JetBrains Mono" fontWeight="500">
                   {worker.name}
                 </text>
-                <text x="-94" y="11" fill="#7c8da5" fontSize="9" fontFamily="JetBrains Mono">
-                  {worker.status.toUpperCase()} · {timeAgo(worker.last_heartbeat_at)}
+                <text x="-94" y="10" fill="#71717a" fontSize="8.5" fontFamily="JetBrains Mono">
+                  {worker.cpu_percent.toFixed(0)}% · {worker.memory_mb.toFixed(0)}MB · {timeAgo(worker.last_heartbeat_at)}
                 </text>
-                <text x="110" y="-3" textAnchor="end" fill="#cbd5e1" fontSize="10" fontFamily="JetBrains Mono">
-                  {worker.completed_tasks} done
+
+                <text x="110" y="-3" textAnchor="end" fill="#e4e4e7" fontSize="10" fontFamily="JetBrains Mono">
+                  {worker.completed_tasks}
                 </text>
-                <text x="110" y="11" textAnchor="end" fill={worker.active_tasks > 0 ? "#38bdf8" : "#64748b"} fontSize="9" fontFamily="JetBrains Mono">
-                  {worker.active_tasks}/{worker.concurrency} · {worker.cpu_percent.toFixed(0)}% cpu
-                </text>
+                <g transform="translate(110, 4)">
+                  {Array.from({ length: slots }).map((_, idx) => (
+                    <rect
+                      key={idx}
+                      x={-(slots - idx) * 8 + 1}
+                      y="0"
+                      width="6"
+                      height="5"
+                      rx="1"
+                      fill={idx < worker.active_tasks ? "#fafafa" : "#27272a"}
+                    />
+                  ))}
+                </g>
               </g>
             );
           })
         )}
 
-        {/* Blockchain Ledger Node */}
+        {/* Registry node */}
         <g transform={`translate(${chainX}, ${centerY})`}>
           <rect
-            x="-48"
-            y="-38"
-            width="96"
-            height="76"
-            rx="8"
-            fill="#121821"
-            stroke={blockchainConnected ? "#10b981" : "#334155"}
-            strokeWidth="1.4"
+            x="-52"
+            y="-32"
+            width="104"
+            height="64"
+            rx="5"
+            fill="#141417"
+            stroke={blockchainConnected ? "#27272a" : "#7f1d1d"}
+            strokeWidth="1"
           />
-          <text
-            x="0"
-            y="-13"
-            textAnchor="middle"
-            fill={blockchainConnected ? "#10b981" : "#64748b"}
-            fontSize="9.5"
-            fontFamily="JetBrains Mono"
-          >
-            HARDHAT
+          <circle cx="-38" cy="-6" r="3" fill={blockchainConnected ? "#10b981" : "#ef4444"} />
+          <text x="-28" y="-3" fill="#fafafa" fontSize="11" fontFamily="IBM Plex Sans" fontWeight="500">
+            registry
           </text>
-          <text x="0" y="5" textAnchor="middle" fill="#e6edf3" fontSize="11.5" fontWeight="600">
-            Registry
-          </text>
-          <text x="0" y="21" textAnchor="middle" fill="#64748b" fontSize="9.5" fontFamily="JetBrains Mono">
-            {blockchainConnected ? "SYNCED" : "OFFLINE"}
+          <text x="-38" y="13" fill="#71717a" fontSize="9.5" fontFamily="JetBrains Mono">
+            hardhat:31337
           </text>
         </g>
       </svg>
