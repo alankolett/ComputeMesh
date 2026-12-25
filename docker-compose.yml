@@ -1,0 +1,178 @@
+x-worker-common: &worker-common
+  build:
+    context: ./worker
+  restart: unless-stopped
+  depends_on:
+    backend:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  environment: &worker-env
+    BACKEND_URL: http://backend:8000
+    REDIS_URL: redis://redis:6379/0
+    RQ_QUEUE_NAME: ${RQ_QUEUE_NAME:-computemesh}
+    WORKER_SHARED_SECRET: ${WORKER_SHARED_SECRET:-dev-local-worker-secret-change-in-prod}
+    WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+    HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-2.0}
+    TASK_TIMEOUT_SECONDS: ${TASK_TIMEOUT_SECONDS:-30}
+  mem_limit: 512m
+  cpus: 0.75
+  read_only: false
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - mesh
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: computemesh-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-computemesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-computemesh-local-dev}
+      POSTGRES_DB: ${POSTGRES_DB:-computemesh}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-computemesh} -d ${POSTGRES_DB:-computemesh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - mesh
+
+  redis:
+    image: redis:7-alpine
+    container_name: computemesh-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - mesh
+
+  hardhat:
+    build:
+      context: ./contracts
+    container_name: computemesh-hardhat
+    restart: unless-stopped
+    ports:
+      - "8545:8545"
+    volumes:
+      - contract_shared:/shared/contracts
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /shared/contracts/deployment.json"]
+      interval: 3s
+      timeout: 5s
+      retries: 25
+    networks:
+      - mesh
+
+  backend:
+    build:
+      context: ./backend
+    container_name: computemesh-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      hardhat:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-computemesh}:${POSTGRES_PASSWORD:-computemesh-local-dev}@postgres:5432/${POSTGRES_DB:-computemesh}
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-redis}
+      REDIS_URL: redis://redis:6379/0
+      RQ_QUEUE_NAME: ${RQ_QUEUE_NAME:-computemesh}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173}
+      API_SECRET_KEY: ${API_SECRET_KEY:-dev-local-only-secret-change-in-prod}
+      WORKER_SHARED_SECRET: ${WORKER_SHARED_SECRET:-dev-local-worker-secret-change-in-prod}
+      HEARTBEAT_INTERVAL_SECONDS: ${HEARTBEAT_INTERVAL_SECONDS:-2.0}
+      HEARTBEAT_TIMEOUT_SECONDS: ${HEARTBEAT_TIMEOUT_SECONDS:-6.0}
+      MONITOR_POLL_INTERVAL_SECONDS: ${MONITOR_POLL_INTERVAL_SECONDS:-1.5}
+      MAX_TASK_RETRIES: ${MAX_TASK_RETRIES:-3}
+      RETRY_BACKOFF_BASE_SECONDS: ${RETRY_BACKOFF_BASE_SECONDS:-1.5}
+      BLOCKCHAIN_ENABLED: ${BLOCKCHAIN_ENABLED:-true}
+      HARDHAT_RPC_URL: http://hardhat:8545
+      DEPLOYMENT_INFO_PATH: /shared/contracts/deployment.json
+      BLOCKCHAIN_PRIVATE_KEY: ${BLOCKCHAIN_PRIVATE_KEY:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_SQS_QUEUE_URL: ${AWS_SQS_QUEUE_URL:-}
+      AWS_LAMBDA_ENABLED: ${AWS_LAMBDA_ENABLED:-false}
+      AWS_LAMBDA_FUNCTION_NAME: ${AWS_LAMBDA_FUNCTION_NAME:-}
+    volumes:
+      - contract_shared:/shared/contracts:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - mesh
+
+  worker-1:
+    <<: *worker-common
+    container_name: computemesh-worker-1
+    environment:
+      <<: *worker-env
+      WORKER_NAME: worker-1
+
+  worker-2:
+    <<: *worker-common
+    container_name: computemesh-worker-2
+    environment:
+      <<: *worker-env
+      WORKER_NAME: worker-2
+
+  worker-3:
+    <<: *worker-common
+    container_name: computemesh-worker-3
+    environment:
+      <<: *worker-env
+      WORKER_NAME: worker-3
+
+  worker-4:
+    <<: *worker-common
+    container_name: computemesh-worker-4
+    environment:
+      <<: *worker-env
+      WORKER_NAME: worker-4
+
+  worker-5:
+    <<: *worker-common
+    container_name: computemesh-worker-5
+    environment:
+      <<: *worker-env
+      WORKER_NAME: worker-5
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: computemesh-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - mesh
+
+volumes:
+  pgdata:
+  redisdata:
+  contract_shared:
+
+networks:
+  mesh:
+    driver: bridge

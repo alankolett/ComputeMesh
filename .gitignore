@@ -1,0 +1,40 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Frontend / Hardhat
+node_modules/
+frontend/dist/
+frontend/.vite/
+contracts/artifacts/
+contracts/cache/
+contracts/deployments/
+*.log
+
+# Runtime data
+data/
+pgdata/
+redisdata/
+*.sqlite3
+*.db
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

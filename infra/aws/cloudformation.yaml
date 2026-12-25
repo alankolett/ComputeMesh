@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Optional ComputeMesh AWS SQS + Dead-Letter Queue + Lambda Burst Stack (not deployed by default)
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+  LambdaImageUri:
+    Type: String
+    Description: ECR container image URI packaging lambda_handler.py and worker/tasks.py
+
+Resources:
+  ComputeMeshDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "computemesh-dlq-${EnvironmentName}"
+      MessageRetentionPeriod: 1209600 # 14 days
+
+  ComputeMeshTaskQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "computemesh-tasks-${EnvironmentName}"
+      VisibilityTimeout: 90
+      ReceiveMessageWaitTimeSeconds: 20
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt ComputeMeshDLQ.Arn
+        maxReceiveCount: 3
+
+  ComputeMeshLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ComputeMeshSQSConsumer
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt ComputeMeshTaskQueue.Arn
+
+  ComputeMeshBurstFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "computemesh-worker-${EnvironmentName}"
+      PackageType: Image
+      Role: !GetAtt ComputeMeshLambdaRole.Arn
+      Code:
+        ImageUri: !Ref LambdaImageUri
+      MemorySize: 512
+      Timeout: 30
+      ReservedConcurrentExecutions: 10
+
+  SQSEventMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      BatchSize: 5
+      EventSourceArn: !GetAtt ComputeMeshTaskQueue.Arn
+      FunctionName: !GetAtt ComputeMeshBurstFunction.Arn
+
+Outputs:
+  TaskQueueUrl:
+    Value: !Ref ComputeMeshTaskQueue
+  DeadLetterQueueUrl:
+    Value: !Ref ComputeMeshDLQ
+  LambdaFunctionName:
+    Value: !Ref ComputeMeshBurstFunction
