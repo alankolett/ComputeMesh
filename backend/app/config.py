@@ -54,21 +54,23 @@ class Settings(BaseSettings):
 
     @property
     def resolved_database_url(self) -> str:
-        env_url = os.getenv("DATABASE_URL")
+        env_url = (os.getenv("DATABASE_URL") or "").strip()
         if env_url:
             return env_url
-        if os.getenv("VERCEL") and self.database_url == "sqlite:///./computemesh.db":
+        cfg_url = (self.database_url or "").strip()
+        if os.getenv("VERCEL") and (not cfg_url or cfg_url == "sqlite:///./computemesh.db"):
             return "sqlite:////tmp/computemesh.db"
-        return self.database_url
+        return cfg_url or "sqlite:///./computemesh.db"
 
     @property
     def resolved_queue_backend(self) -> str:
-        explicit = os.getenv("QUEUE_BACKEND")
+        explicit = (os.getenv("QUEUE_BACKEND") or "").strip()
         if explicit:
             return explicit.lower()
-        if os.getenv("VERCEL") and not os.getenv("REDIS_URL"):
+        redis_url = (os.getenv("REDIS_URL") or "").strip()
+        if os.getenv("VERCEL") and not redis_url:
             return "vercel"
-        return self.queue_backend.lower()
+        return (self.queue_backend or "redis").lower()
 
     @property
     def resolved_worker_url(self) -> str:

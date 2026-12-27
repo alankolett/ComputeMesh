@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { DashboardOverview, Job, LiveEvent, PageKey, Worker } from "./types";
 import { api } from "./lib/api";
 import { connectEventStream } from "./lib/stream";
@@ -17,17 +17,19 @@ import { BenchmarksPage } from "./pages/BenchmarksPage";
 export const App: React.FC = () => {
   const [page, setPage] = useState<PageKey>("overview");
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [wsConnected, setWsConnected] = useState(false);
   const [latestDemo, setLatestDemo] = useState<Job | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ msg: string; tone?: "default" | "error" } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
+  const showToast = (msg: string, tone: "default" | "error" = "default") => {
+    setToast({ msg, tone });
     window.setTimeout(() => setToast(null), 4000);
   };
 
@@ -36,8 +38,9 @@ export const App: React.FC = () => {
       const [ov, demo] = await Promise.all([api.overview(), api.latestDemo()]);
       setOverview(ov);
       setLatestDemo(demo);
-    } catch {
-      // Backend might be warming up
+      setApiError(null);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : "Backend API unreachable.");
     }
   }, []);
 
@@ -46,6 +49,12 @@ export const App: React.FC = () => {
     const poll = window.setInterval(refresh, 3000);
     return () => window.clearInterval(poll);
   }, [refresh]);
+
+  useEffect(() => {
+    if (mainRef.current) {
+      mainRef.current.scrollTop = 0;
+    }
+  }, [page]);
 
   useEffect(() => {
     return connectEventStream(
@@ -85,10 +94,10 @@ export const App: React.FC = () => {
       const job = await api.runDemo({ total_tasks: 100, task_type: "edge_detect", disconnect_after_tasks: 28 });
       setLatestDemo(job);
       setPage("overview");
-      showToast("Flagship 100-task demo launched across Docker workers.");
+      showToast("Flagship 100-task demo launched.");
       refresh();
     } catch (err) {
-      showToast(`Failed to launch demo: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(`Failed to launch demo: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -103,7 +112,7 @@ export const App: React.FC = () => {
       }
       refresh();
     } catch (err) {
-      showToast(`Worker action failed: ${err instanceof Error ? err.message : String(err)}`);
+      showToast(`Worker action failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
   };
 
@@ -118,7 +127,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="app-backdrop flex h-screen overflow-hidden text-slate-100">
+    <div className="app-backdrop flex h-screen overflow-hidden text-zinc-100">
       <Sidebar
         active={page}
         onSelect={setPage}
@@ -139,7 +148,20 @@ export const App: React.FC = () => {
           demoRunning={demoRunning}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <main ref={mainRef} className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          {apiError && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-red-900/60 bg-red-950/30 px-4 py-2.5 text-xs text-red-300">
+              <span className="font-mono text-[11px]">api error: {apiError}</span>
+              <button
+                type="button"
+                onClick={refresh}
+                className="rounded border border-red-800/70 bg-transparent px-2.5 py-1 font-mono text-[11px] text-red-200 transition-colors hover:bg-red-950/60"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {page === "overview" && (
             <OverviewPage
               data={overview}
@@ -186,8 +208,14 @@ export const App: React.FC = () => {
       />
 
       {toast && (
-        <div className="animate-view fixed bottom-5 right-5 z-50 rounded-lg border border-sky-400/30 bg-[#0d1521]/95 px-4 py-2.5 text-xs font-medium text-sky-200 shadow-2xl backdrop-blur">
-          {toast}
+        <div
+          className={`animate-view fixed bottom-5 right-5 z-50 rounded-[5px] border px-3.5 py-2 font-mono text-[11px] ${
+            toast.tone === "error"
+              ? "border-red-900/70 bg-[#1a0d0f] text-red-300"
+              : "border-[#36363c] bg-[#141417] text-zinc-100"
+          }`}
+        >
+          {toast.msg}
         </div>
       )}
     </div>

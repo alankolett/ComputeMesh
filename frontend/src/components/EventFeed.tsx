@@ -27,9 +27,13 @@ function summarizeEvent(evt: LiveEvent): string {
     case "task_requeued":
       return `#${d.task_index} requeued from ${d.from_worker} (attempt ${d.attempt_next}, +${d.backoff_seconds}s)`;
     case "worker_offline":
-      return `${d.name} offline (${d.elapsed_seconds}s missed hb)`;
+      return `${d.name || d.worker_name} offline${d.elapsed_seconds ? ` (${d.elapsed_seconds}s missed hb)` : ""}`;
+    case "worker_recovered":
+      return `${d.name || d.worker_name} online`;
+    case "heartbeat_missed":
+      return `${d.name || d.worker_name} missed hb (${d.elapsed_seconds ?? "?"}s)`;
     case "disconnect_simulated":
-      return `${d.name} disconnect injected (${d.duration_seconds ?? "∞"}s)`;
+      return `${d.name || d.worker_name} disconnect injected (${d.duration_seconds ?? "∞"}s)`;
     case "verification_updated":
       return `status=${d.status} match=${String(d.hash_match)}`;
     case "verification_queued":
@@ -40,6 +44,8 @@ function summarizeEvent(evt: LiveEvent): string {
       return `block #${d.block_number} ${String(d.tx_hash || "").slice(0, 12)}…`;
     case "job_created":
       return `${d.total_tasks} tasks enqueued (${d.queue_backend})`;
+    case "job_updated":
+      return `${d.completed_tasks ?? 0}/${d.total_tasks ?? "?"} tasks (${d.status})`;
     case "job_completed":
       return `${d.completed_tasks} ok · ${d.retried_tasks} retried · ${d.simulated_credits}cr`;
     case "demo_started":

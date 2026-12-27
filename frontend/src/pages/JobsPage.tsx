@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { StatusBadge } from "../components/StatusBadge";
 import { Modal } from "../components/Modal";
 import { EmptyState } from "../components/EmptyState";
+import { CopyButton } from "../components/CopyButton";
 import { formatDateTime, shortHash } from "../lib/format";
 
 const TASK_TYPES = [
@@ -33,6 +34,8 @@ export const JobsPage: React.FC<{
     blockchain_tx: BlockchainTx | null;
   } | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [form, setForm] = useState({
     title: "Batch Edge Detection Run",
     task_type: "edge_detect",
@@ -46,9 +49,10 @@ export const JobsPage: React.FC<{
     try {
       const list = await api.jobs(filter || undefined);
       setJobs(list);
+      setError(null);
       if (!selectedId && list.length > 0) setSelectedId(list[0].id);
     } catch (err) {
-      setError(String(err));
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -68,7 +72,10 @@ export const JobsPage: React.FC<{
       return;
     }
     const fetchDetail = () => {
-      api.jobDetail(selectedId).then(setDetail).catch(() => {});
+      api
+        .jobDetail(selectedId)
+        .then(setDetail)
+        .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     };
     fetchDetail();
     const t = window.setInterval(fetchDetail, 2500);
@@ -77,6 +84,8 @@ export const JobsPage: React.FC<{
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     setError(null);
     try {
       const created = await api.createJob(form);
@@ -86,37 +95,48 @@ export const JobsPage: React.FC<{
       onRefreshGlobal();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleCancel = async (jobId: string) => {
-    await api.cancelJob(jobId);
-    loadJobs();
-    onRefreshGlobal();
+    if (cancelling) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      await api.cancelJob(jobId);
+      await loadJobs();
+      onRefreshGlobal();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCancelling(false);
+    }
   };
 
   return (
-    <div className="space-y-4">
+    <div className="animate-view space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {["", "queued", "running", "verifying", "completed", "cancelled"].map((st) => (
             <button
               key={st || "all"}
               onClick={() => setFilter(st)}
-              className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`rounded-[4px] border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                 filter === st
-                  ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
-                  : "border-borderc bg-surface text-slate-400 hover:text-slate-200"
+                  ? "border-zinc-400 bg-[#1a1a1f] text-zinc-100"
+                  : "border-[#232327] bg-[#0f0f12] text-zinc-500 hover:text-zinc-200"
               }`}
             >
-              {st || "All"}
+              {st || "all"}
             </button>
           ))}
         </div>
         <button
           id="btn-new-job"
           onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 hover:bg-sky-400"
+          className="inline-flex items-center gap-1.5 rounded-[5px] bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white"
         >
           <Plus className="h-3.5 w-3.5" />
           Submit Job
@@ -124,7 +144,7 @@ export const JobsPage: React.FC<{
       </div>
 
       {error && (
-        <div className="rounded-md border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
+        <div className="rounded-[5px] border border-red-900/60 bg-red-950/30 px-4 py-2 font-mono text-[11px] text-red-300">
           {error}
         </div>
       )}
@@ -136,7 +156,7 @@ export const JobsPage: React.FC<{
           action={
             <button
               onClick={() => setCreateOpen(true)}
-              className="rounded-md bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950"
+              className="rounded-[5px] bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white"
             >
               Submit First Job
             </button>
@@ -145,7 +165,7 @@ export const JobsPage: React.FC<{
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
           <div className="panel overflow-hidden xl:col-span-5">
-            <div className="max-h-[640px] divide-y divide-borderc/60 overflow-y-auto">
+            <div className="max-h-[640px] divide-y divide-[#1b1b1f] overflow-y-auto">
               {jobs.map((j) => {
                 const pct = Math.round((j.completed_tasks / Math.max(1, j.total_tasks)) * 100);
                 const active = j.id === selectedId;
@@ -154,22 +174,22 @@ export const JobsPage: React.FC<{
                     key={j.id}
                     onClick={() => setSelectedId(j.id)}
                     className={`w-full p-4 text-left transition-colors ${
-                      active ? "bg-elevated" : "hover:bg-elevated/40"
+                      active ? "bg-[#19191e]" : "hover:bg-[#141417]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium text-slate-100">{j.title}</span>
+                      <span className="truncate text-[13px] font-medium text-zinc-100">{j.title}</span>
                       <StatusBadge status={j.status} />
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-slate-400">
+                    <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-zinc-500">
                       <span>{j.task_type}</span>
-                      <span className="tabular-nums">
+                      <span className="tabular-nums text-zinc-300">
                         {j.completed_tasks}/{j.total_tasks} ({pct}%)
                       </span>
                     </div>
-                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#090c10]">
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#232327]">
                       <div
-                        className={`h-full ${j.status === "completed" ? "bg-emerald-500" : "bg-sky-500"}`}
+                        className={`h-full ${j.status === "completed" ? "bg-emerald-500" : "bg-zinc-200"}`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -181,24 +201,27 @@ export const JobsPage: React.FC<{
 
           <div className="panel p-5 xl:col-span-7">
             {!detail ? (
-              <div className="py-16 text-center text-xs text-slate-500">Select a job to inspect tasks and results.</div>
+              <div className="py-16 text-center font-mono text-[11px] text-zinc-500">
+                Select a job to inspect tasks and results.
+              </div>
             ) : (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-borderc pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#232327] pb-4">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base font-semibold text-slate-100">{detail.job.title}</h2>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="text-[15px] font-medium text-zinc-100">{detail.job.title}</h2>
                       <StatusBadge status={detail.job.status} />
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-slate-500">
+                    <div className="mt-1 font-mono text-[10.5px] text-zinc-500">
                       {detail.job.id} · {formatDateTime(detail.job.created_at)}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     {["queued", "running"].includes(detail.job.status) && (
                       <button
+                        disabled={cancelling}
                         onClick={() => handleCancel(detail.job.id)}
-                        className="inline-flex items-center gap-1 rounded border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/20"
+                        className="inline-flex items-center gap-1 rounded-[4px] border border-red-900/70 bg-red-950/30 px-2.5 py-1.5 text-xs font-medium text-red-300 hover:bg-red-950/50 disabled:opacity-50"
                       >
                         <StopCircle className="h-3.5 w-3.5" /> Cancel
                       </button>
@@ -207,78 +230,84 @@ export const JobsPage: React.FC<{
                       href={api.reportUrl(detail.job.id)}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded border border-borderc bg-elevated px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-borderStrong"
+                      className="inline-flex items-center gap-1 rounded-[4px] border border-[#2e2e33] bg-[#141417] px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 hover:border-zinc-500"
                     >
-                      <Download className="h-3.5 w-3.5" /> Export Report
+                      <Download className="h-3.5 w-3.5" /> report.json
                     </a>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 font-mono text-xs">
-                  <div className="panel-elevated p-2.5">
-                    <div className="text-[10px] uppercase text-slate-500">Completed</div>
-                    <div className="mt-1 text-base font-semibold text-emerald-400 tabular-nums">
+                <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+                  <div className="panel-elevated p-3">
+                    <div className="text-[10px] uppercase text-zinc-500">Completed</div>
+                    <div className="mt-1 text-base font-medium text-zinc-100 tabular-nums">
                       {detail.job.completed_tasks}/{detail.job.total_tasks}
                     </div>
                   </div>
-                  <div className="panel-elevated p-2.5">
-                    <div className="text-[10px] uppercase text-slate-500">Retries</div>
-                    <div className="mt-1 text-base font-semibold text-amber-400 tabular-nums">
+                  <div className="panel-elevated p-3">
+                    <div className="text-[10px] uppercase text-zinc-500">Retries</div>
+                    <div className="mt-1 text-base font-medium text-amber-400 tabular-nums">
                       {detail.job.retried_tasks}
                     </div>
                   </div>
-                  <div className="panel-elevated p-2.5">
-                    <div className="text-[10px] uppercase text-slate-500">Verified</div>
-                    <div className="mt-1 text-base font-semibold text-sky-400 tabular-nums">
+                  <div className="panel-elevated p-3">
+                    <div className="text-[10px] uppercase text-zinc-500">Verified</div>
+                    <div className="mt-1 text-base font-medium text-zinc-100 tabular-nums">
                       {detail.job.verified_tasks}
                     </div>
                   </div>
-                  <div className="panel-elevated p-2.5">
-                    <div className="text-[10px] uppercase text-slate-500">Sim Credits</div>
-                    <div className="mt-1 text-base font-semibold text-slate-100 tabular-nums">
+                  <div className="panel-elevated p-3">
+                    <div className="text-[10px] uppercase text-zinc-500">Sim Credits</div>
+                    <div className="mt-1 text-base font-medium text-zinc-100 tabular-nums">
                       {detail.job.simulated_credits}
                     </div>
                   </div>
                 </div>
 
                 {detail.job.final_output_hash && (
-                  <div className="rounded border border-borderc bg-[#0b0f15] px-3 py-2 font-mono text-[11px]">
-                    <span className="text-slate-500">FINAL OUTPUT HASH: </span>
-                    <span className="break-all text-emerald-400">{detail.job.final_output_hash}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-[#232327] bg-[#141417] px-3 py-2 font-mono text-[11px]">
+                    <div className="min-w-0 break-all">
+                      <span className="text-zinc-500">final hash: </span>
+                      <span className="text-zinc-200">{detail.job.final_output_hash}</span>
+                    </div>
+                    <CopyButton value={detail.job.final_output_hash} />
                   </div>
                 )}
 
                 {detail.blockchain_tx && (
-                  <div className="rounded border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 font-mono text-[11px] text-emerald-300">
-                    ON-CHAIN CONFIRMED · block #{detail.blockchain_tx.block_number} · tx{" "}
-                    {shortHash(detail.blockchain_tx.tx_hash, 12, 8)}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-emerald-900/60 bg-emerald-950/20 px-3 py-2 font-mono text-[11px] text-emerald-300">
+                    <span>
+                      on-chain confirmed · block #{detail.blockchain_tx.block_number} · tx{" "}
+                      {shortHash(detail.blockchain_tx.tx_hash, 12, 8)}
+                    </span>
+                    <CopyButton value={detail.blockchain_tx.tx_hash} />
                   </div>
                 )}
 
                 <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    Task Chunk Grid ({detail.tasks.length} tasks — click to inspect)
+                  <h3 className="mb-2 font-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                    Task chunk grid ({detail.tasks.length} tasks — click to inspect)
                   </h3>
                   <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
                     {detail.tasks.map((t) => {
                       const cls =
                         t.status === "completed"
                           ? t.verification_status === "verified" || t.verification_status === "reverified"
-                            ? "border-emerald-500/60 bg-emerald-500/20 text-emerald-200"
-                            : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            ? "border-emerald-800/80 bg-emerald-950/40 text-emerald-300"
+                            : "border-[#2e2e33] bg-[#141417] text-zinc-200"
                           : t.status === "running"
-                            ? "border-sky-500/50 bg-sky-500/20 text-sky-300"
+                            ? "border-zinc-400 bg-zinc-800 text-zinc-100"
                             : t.status === "failed"
-                              ? "border-rose-500/50 bg-rose-500/20 text-rose-300"
+                              ? "border-red-900/80 bg-red-950/40 text-red-300"
                               : t.attempt_count > 0
-                                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-                                : "border-borderc bg-[#0b0f15] text-slate-500";
+                                ? "border-amber-900/80 bg-amber-950/40 text-amber-300"
+                                : "border-[#232327] bg-[#0c0c0f] text-zinc-500";
                       return (
                         <button
                           key={t.id}
                           onClick={() => onSelectTask(t.id)}
                           title={`Task #${t.task_index} · ${t.status} · attempts=${t.attempt_count}`}
-                          className={`rounded border py-1.5 font-mono text-[10px] font-medium tabular-nums transition-transform hover:scale-105 ${cls}`}
+                          className={`rounded-[4px] border py-1.5 font-mono text-[10px] font-medium tabular-nums transition-colors hover:border-zinc-400 ${cls}`}
                         >
                           {t.task_index}
                         </button>
@@ -295,21 +324,21 @@ export const JobsPage: React.FC<{
       <Modal open={createOpen} title="Submit Approved Compute Job" onClose={() => setCreateOpen(false)}>
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
-            <label className="mb-1 block font-medium text-slate-300">Job Title</label>
+            <label className="mb-1 block font-medium text-zinc-300">Job Title</label>
             <input
               type="text"
               required
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
-              className="w-full rounded-md border border-borderc bg-[#0b0f15] px-3 py-2 text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 text-zinc-100 focus:border-zinc-400 focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block font-medium text-slate-300">Approved Task Type</label>
+            <label className="mb-1 block font-medium text-zinc-300">Approved Task Type</label>
             <select
               value={form.task_type}
               onChange={(e) => setForm({ ...form, task_type: e.target.value })}
-              className="w-full rounded-md border border-borderc bg-[#0b0f15] px-3 py-2 text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 text-zinc-100 focus:border-zinc-400 focus:outline-none"
             >
               {TASK_TYPES.map((t) => (
                 <option key={t.key} value={t.key}>
@@ -317,35 +346,35 @@ export const JobsPage: React.FC<{
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-[11px] text-slate-500">
-              Security policy: only deterministic allowlisted image-processing kernels are accepted.
+            <p className="mt-1 text-[11px] text-zinc-500">
+              Only deterministic allowlisted image-processing kernels are accepted.
             </p>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="mb-1 block font-medium text-slate-300">Total Tasks</label>
+              <label className="mb-1 block font-medium text-zinc-300">Total Tasks</label>
               <input
                 type="number"
                 min={1}
                 max={200}
                 value={form.total_tasks}
                 onChange={(e) => setForm({ ...form, total_tasks: Number(e.target.value) })}
-                className="w-full rounded-md border border-borderc bg-[#0b0f15] px-3 py-2 font-mono text-slate-100"
+                className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 font-mono text-zinc-100 focus:border-zinc-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block font-medium text-slate-300">Chunk Size</label>
+              <label className="mb-1 block font-medium text-zinc-300">Chunk Size</label>
               <input
                 type="number"
                 min={1}
                 max={50}
                 value={form.chunk_size}
                 onChange={(e) => setForm({ ...form, chunk_size: Number(e.target.value) })}
-                className="w-full rounded-md border border-borderc bg-[#0b0f15] px-3 py-2 font-mono text-slate-100"
+                className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 font-mono text-zinc-100 focus:border-zinc-400 focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block font-medium text-slate-300">Verify Rate</label>
+              <label className="mb-1 block font-medium text-zinc-300">Verify Rate</label>
               <input
                 type="number"
                 step={0.05}
@@ -353,7 +382,7 @@ export const JobsPage: React.FC<{
                 max={1}
                 value={form.verification_sample_rate}
                 onChange={(e) => setForm({ ...form, verification_sample_rate: Number(e.target.value) })}
-                className="w-full rounded-md border border-borderc bg-[#0b0f15] px-3 py-2 font-mono text-slate-100"
+                className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 font-mono text-zinc-100 focus:border-zinc-400 focus:outline-none"
               />
             </div>
           </div>
@@ -361,15 +390,16 @@ export const JobsPage: React.FC<{
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
-              className="rounded-md border border-borderc px-4 py-2 text-slate-300 hover:bg-elevated"
+              className="rounded-[5px] border border-[#2e2e33] px-4 py-2 text-zinc-300 hover:bg-[#1a1a1f]"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="rounded-md bg-sky-500 px-4 py-2 font-semibold text-slate-950 hover:bg-sky-400"
+              disabled={submitting}
+              className="rounded-[5px] bg-zinc-100 px-4 py-2 font-medium text-zinc-950 hover:bg-white disabled:opacity-50"
             >
-              Enqueue Job
+              {submitting ? "Enqueueing…" : "Enqueue Job"}
             </button>
           </div>
         </form>

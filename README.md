@@ -212,6 +212,19 @@ Building and stress-testing the real 100-task pipeline uncovered three genuine d
 | **1** | **Enqueue-before-commit race** (tasks silently skipped on `/claim`) | `job_service.create_job()` pushed task IDs to Redis *before* `db.commit()`, so fast workers popped jobs and received `task_not_found` | Commit PostgreSQL job & task rows **before** publishing to Redis/RQ, plus short retry on transient `task_not_found` |
 | **2** | **Worker thread-pool hoarding & stale drop** | Concurrency slot was incremented inside the executor thread instead of before `blpop`, letting one worker buffer 36 un-claimed tasks in memory | Separated `_reserved_slots` (acquired atomically before `blpop`) from `_active_tasks`, and re-pushed pre-claim jobs to Redis if disconnected |
 | **3** | **Double-requeue & stale counters** (`autoflush=False`) | `detect_and_recover_stale_workers()` queried stragglers and `sync_job_counters()` ran `GROUP BY status` before pending ORM mutations flushed | Added `db.flush()` before straggler scans and inside `sync_job_counters()`, plus a `threading.Lock` around `on_demo_progress()` |
+| **4** | **Heartbeat ring-buffer starvation** | 5 workers emitting heartbeats every 2 s filled the 25-item `broadcaster` buffer in 10 s, hiding real `worker_offline` / `job_completed` events in Overview | Filtered `worker_heartbeat` before slicing recent events and hydrated directly from PostgreSQL (`FailureEvent`, `Job`, `BlockchainTransaction`) when empty |
+
+---
+
+## Design Trade-offs (Why Not X?)
+
+| Decision | Chosen Approach | Why Not the Alternative |
+| --- | --- | --- |
+| **Task broker** | Redis + RQ | Lighter footprint and simpler failure semantics than Celery for a 10-container demo; queue interface (`QueueAdapter`) keeps AWS SQS and Vercel HTTP drop-in compatible |
+| **Output hashing** | Canonical `CM1` raw pixels | Hashing PNG bytes breaks determinism across zlib/libpng versions and metadata timestamps; raw pixel framing guarantees exact cross-worker SHA-256 parity |
+| **Worker disconnect** | Signed Redis pub/sub control channel | Mounting `/var/run/docker.sock` inside the backend grants root-equivalent host access; pub/sub exercises the exact same missed-heartbeat recovery path (and real `docker stop` also works) |
+| **Duplicate protection** | DB `attempt_token` fencing + contract revert | Redis distributed locks expire mid-GC pause; fencing tokens checked inside the DB commit plus Solidity `DuplicateJobRecord` make double-rewards structurally impossible |
+| **On-chain storage** | Proof hash + counts + simulated credits | Storing PNG outputs or retry logs on Ethereum is prohibitively expensive; separating off-chain execution data in PostgreSQL from the compact on-chain digest keeps gas flat (~310–362k) |
 
 ---
 
@@ -250,6 +263,50 @@ curl -s -X POST http://localhost:8000/api/demo/run | jq .
 - **Verification**: `8 / 8` sampled tasks matched canonical SHA-256 (`0` mismatches)
 - **Tamper test**: Separate live 1-bit flip on a completed task → caught mismatch, logged `verification_mismatch`, auto-dispatched 3rd worker → resolved as `reverified_match`
 - **Blockchain commit**: Confirmed on Hardhat block `#2` (`1200` simulated credits, gas `362,004`, tx `0x59049bf4…3d1a`); duplicate submission returned the existing tx without adding credits
+
+<details>
+<summary><b>Real execution report excerpt</b> (<code>GET /api/jobs/88646b25-f729-4822-ac98-3c1cb6050250/report</code>)</summary>
+
+```json
+{
+  "job": {
+    "id": "88646b25-f729-4822-ac98-3c1cb6050250",
+    "status": "completed",
+    "completed_tasks": 100,
+    "retried_tasks": 1,
+    "verified_tasks": 8,
+    "final_output_hash": "59d0ee108f7d1cc8e08470665e84c3fee02a6d8b74259500228d8bf9bd2f3b1c"
+  },
+  "failure_and_recovery_events": [
+    {
+      "event_type": "task_requeued",
+      "worker_name": "worker-4",
+      "message": "Task #32 recovered from offline worker worker-4 and re-queued (attempt 2/3, backoff=1.5s)."
+    },
+    {
+      "event_type": "duplicate_rejected",
+      "message": "Duplicate blockchain completion rejected for job 88646b25 (already recorded)."
+    }
+  ],
+  "sample_verification": {
+    "primary_worker": "worker-5",
+    "verifier_worker": "worker-3",
+    "primary_hash": "1de53b0335d31cf43fb53c31fa3af4ad9c39dffb578eafab39fa60180a20024e",
+    "status": "matched",
+    "hash_match": true
+  },
+  "blockchain_record": {
+    "network": "hardhat-local",
+    "chain_id": 31337,
+    "block_number": 2,
+    "gas_used": 362004,
+    "tx_hash": "0x59049bf46753cf592902675f49fb9ce1207ab4511247d9b4a01a29da9e863d1a",
+    "simulated_credits": 1200,
+    "status": "confirmed"
+  }
+}
+```
+</details>
 
 Full walkthrough including real `docker stop` worker kills: [`docs/demo.md`](docs/demo.md).
 
@@ -355,7 +412,7 @@ Root [`vercel.json`](vercel.json) configures all four services under Vercel's **
    - `REDIS_URL` — managed Redis (e.g., Upstash)
    - `WORKER_SHARED_SECRET` — strong random shared secret
 
-Without `DATABASE_URL` / `REDIS_URL`, ComputeMesh gracefully falls back to `/tmp/computemesh.db` (ephemeral SQLite) and `VercelWorkerAdapter` (calls the internal `worker` service over `WORKER_URL`). Note that an in-memory Hardhat container resets on cold starts/restarts.
+> **Important Vercel Serverless Note:** Without an external `DATABASE_URL`, Vercel uses ephemeral `/tmp/computemesh.db` per serverless function instance—so consecutive requests hitting different cold-started instances won't share state until you attach a shared Postgres database (e.g., **Neon**). When `WORKER_URL` is unreachable during a cold start, ComputeMesh falls back cleanly to the identical `CM1` deterministic Pillow kernel ([`backend/app/services/local_compute.py`](backend/app/services/local_compute.py)) so jobs still complete `100/100`. The in-memory Hardhat container also resets on restarts.
 
 ---
 
@@ -392,12 +449,12 @@ See [`.env.example`](.env.example) for the complete template. Key settings:
 
 ## Testing
 
-All **27 automated tests** pass cleanly:
+All **31 automated tests** pass cleanly:
 
 | Suite | Command | Count | Covers |
 | --- | --- | :---: | --- |
 | **Solidity (Hardhat)** | `docker compose run --rm --no-deps hardhat npx hardhat test` | **4 / 4** | Record completion, `JobCompleted` event, duplicate revert, recorder auth, input validation |
-| **Backend (Pytest)** | `make test-backend` | **11 / 11** | Job lifecycle/cancel/report, task allowlist, HMAC auth, parameter sanitization, `CONTRACTS_URL` precedence, Vercel monitor guard, tamper mismatch & 3-worker re-verify, missed-heartbeat requeue & stale/dupe rejection |
+| **Backend (Pytest)** | `make test-backend` | **15 / 15** | Job lifecycle/cancel/report, task allowlist, HMAC auth, parameter sanitization, `CONTRACTS_URL` precedence, Vercel monitor guard, empty env defaults, `CM1` fallback determinism, unreachable `WORKER_URL` fallback, DB event hydration, tamper mismatch & 3-worker re-verify, missed-heartbeat requeue & stale/dupe rejection |
 | **Worker (Pytest)** | `make test-worker` | **9 / 9** | Determinism across all 7 kernels, tamper SHA-256 divergence, unapproved task rejection |
 | **Frontend (Vitest)** | `cd frontend && npm test` | **3 / 3** | `StatusBadge`, `MetricCard`, 8-page navigation & blockchain disclaimer |
 
@@ -407,7 +464,7 @@ All **27 automated tests** pass cleanly:
 
 Full transparency matrix: [`docs/feature-matrix.md`](docs/feature-matrix.md).
 
-- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, 8-view React console, Vercel Services multi-service config & internal bindings, 27 automated tests.
+- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, 8-view flat matte-zinc React console, Vercel Services multi-service config & internal bindings, 31 automated tests.
 - **Simulated (Prototype Scope)**: Integer simulated credits (not cryptocurrency), Redis pub/sub disconnect simulation (real `docker stop` triggers the identical recovery path), procedural synthetic input frames, optional 1-bit tamper injection, ephemeral local Hardhat chain.
 - **Optional / Future**: AWS SQS + Lambda production deployment, presigned S3/MinIO user image uploads, RBAC auth middleware on operator mutation routes, Kubernetes/KEDA autoscaling.
 

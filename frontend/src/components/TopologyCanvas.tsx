@@ -17,7 +17,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
   events,
   queueDepth,
   blockchainConnected,
-  height = 310,
+  height = 280,
   selectedWorkerId,
   onWorkerClick,
 }) => {
@@ -40,7 +40,7 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
     else if (e.type === "task_started") recentActive.set(wn, "#e4e4e7");
   });
 
-  const spacing = wList.length > 1 ? Math.min(54, (viewH - 56) / (wList.length - 1)) : 0;
+  const spacing = wList.length > 1 ? Math.min(58, (viewH - 56) / (wList.length - 1)) : 0;
   const startY = centerY - ((wList.length - 1) * spacing) / 2;
 
   return (
@@ -140,23 +140,23 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
               >
                 <rect
                   x="-122"
-                  y="-20"
+                  y="-23"
                   width="244"
-                  height="40"
+                  height="46"
                   rx="5"
                   fill={isSelected ? "#1c1c21" : "#121215"}
                   stroke={border}
                   strokeWidth="1"
                 />
                 <circle cx="-106" cy="0" r="3" fill={dot} />
-                <text x="-94" y="-3" fill="#f4f4f5" fontSize="11" fontFamily="JetBrains Mono" fontWeight="500">
+                <text x="-94" y="-5" fill="#f4f4f5" fontSize="11" fontFamily="JetBrains Mono" fontWeight="500">
                   {worker.name}
                 </text>
                 <text x="-94" y="10" fill="#71717a" fontSize="8.5" fontFamily="JetBrains Mono">
                   {worker.cpu_percent.toFixed(0)}% · {worker.memory_mb.toFixed(0)}MB · {timeAgo(worker.last_heartbeat_at)}
                 </text>
 
-                <text x="110" y="-3" textAnchor="end" fill="#e4e4e7" fontSize="10" fontFamily="JetBrains Mono">
+                <text x="110" y="-5" textAnchor="end" fill="#e4e4e7" fontSize="10" fontFamily="JetBrains Mono">
                   {worker.completed_tasks}
                 </text>
                 <g transform="translate(110, 4)">

@@ -65,6 +65,59 @@ def dashboard_overview(db: Session = Depends(get_db)) -> dict:
     recent_jobs = db.scalars(select(Job).order_by(desc(Job.created_at)).limit(6)).all()
     recent_failures = db.scalars(select(FailureEvent).order_by(desc(FailureEvent.created_at)).limit(12)).all()
 
+    live_events = [e for e in broadcaster.recent_events(60) if e.get("type") != "worker_heartbeat"][-20:]
+    if not live_events:
+        # Hydrate real event history from PostgreSQL so Events feed is never blank after restarts.
+        synth: list[dict] = []
+        for f in recent_failures[:10]:
+            synth.append(
+                {
+                    "type": f.event_type,
+                    "timestamp": f.created_at.isoformat(),
+                    "data": {
+                        "name": f.worker_name,
+                        "worker_name": f.worker_name,
+                        "from_worker": f.worker_name,
+                        "elapsed_seconds": f.details.get("elapsed_seconds", 6.0),
+                        "duration_seconds": f.details.get("duration_seconds"),
+                        "task_index": f.details.get("task_index", "—"),
+                        "attempt_next": f.details.get("attempt_count", 2),
+                        "backoff_seconds": f.details.get("backoff_seconds", 1.5),
+                    },
+                }
+            )
+        for j in recent_jobs[:4]:
+            if j.completed_at:
+                synth.append(
+                    {
+                        "type": "job_completed",
+                        "timestamp": j.completed_at.isoformat(),
+                        "data": {
+                            "job_id": j.id,
+                            "completed_tasks": j.completed_tasks,
+                            "retried_tasks": j.retried_tasks,
+                            "simulated_credits": j.simulated_credits,
+                        },
+                    }
+                )
+        recent_txs = db.scalars(
+            select(BlockchainTransaction).order_by(desc(BlockchainTransaction.created_at)).limit(4)
+        ).all()
+        for tx in recent_txs:
+            synth.append(
+                {
+                    "type": "blockchain_recorded",
+                    "timestamp": tx.created_at.isoformat(),
+                    "data": {
+                        "job_id": tx.job_id,
+                        "block_number": tx.block_number,
+                        "tx_hash": tx.tx_hash,
+                    },
+                }
+            )
+        synth.sort(key=lambda e: e["timestamp"])
+        live_events = synth[-20:]
+
     return {
         "metrics": {
             "total_workers": len(workers),
@@ -93,5 +146,5 @@ def dashboard_overview(db: Session = Depends(get_db)) -> dict:
         "queue": get_queue_adapter().get_stats(),
         "blockchain": blockchain_service.get_status(),
         "aws_lambda": AWSLambdaAdapter().status(),
-        "recent_events": broadcaster.recent_events(25),
+        "recent_events": live_events,
     }

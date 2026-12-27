@@ -340,6 +340,21 @@ def simulate_worker_disconnect(
             details={"duration_seconds": duration_seconds, "reason": reason},
         )
     )
+    if queue.name == "vercel-worker":
+        worker.status = "offline"
+        worker.disconnected_at = utcnow()
+        worker.active_tasks = 0
+        worker.cpu_percent = 0.0
+        db.add(
+            FailureEvent(
+                worker_id=worker.id,
+                worker_name=worker.name,
+                event_type="worker_offline",
+                severity="critical",
+                message=f"Worker {worker.name} marked OFFLINE (simulated disconnect).",
+                details={"duration_seconds": duration_seconds, "mode": "vercel"},
+            )
+        )
     db.commit()
 
     # Notify the actual worker container via Redis pub/sub so it halts heartbeats & task claims.
@@ -370,6 +385,20 @@ def reconnect_worker(db: Session, queue: QueueAdapter, worker_id: str) -> Worker
         return None
     worker.simulated_disconnect = False
     worker.fault_injection_mode = None
+    if queue.name == "vercel-worker":
+        worker.status = "online"
+        worker.disconnected_at = None
+        worker.last_heartbeat_at = utcnow()
+        db.add(
+            FailureEvent(
+                worker_id=worker.id,
+                worker_name=worker.name,
+                event_type="worker_recovered",
+                severity="info",
+                message=f"Worker {worker.name} reconnected and returned ONLINE.",
+                details={"mode": "vercel"},
+            )
+        )
     db.commit()
     queue.publish_control(worker.name, {"command": "reconnect"})
     broadcaster.publish(
