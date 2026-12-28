@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import hmac
 import os
+import sys
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tasks import APPROVED_TASKS, execute_image_task
 
 WORKER_SHARED_SECRET = os.getenv("WORKER_SHARED_SECRET", "dev-local-worker-secret-change-in-prod")
