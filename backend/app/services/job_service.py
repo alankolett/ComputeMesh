@@ -103,6 +103,9 @@ def create_job(
             status="queued",
             payload=payload,
             max_retries=settings.max_task_retries,
+            # Save RQ identities before publishing. A later batch UPDATE would
+            # lock tasks already being claimed by concurrent PostgreSQL workers.
+            rq_job_id=uuid.uuid4().hex if queue.name == "redis" else None,
             requires_verification=(idx in sampled_indices),
             verification_status="none",
         )
@@ -125,7 +128,11 @@ def create_job(
             "is_verification": False,
             "is_reverification": False,
         }
-        task.rq_job_id = queue.enqueue_task(envelope)
+        if task.rq_job_id:
+            envelope["rq_job_id"] = task.rq_job_id
+            queue.enqueue_task(envelope)
+        else:
+            task.rq_job_id = queue.enqueue_task(envelope)
 
     db.commit()
     db.refresh(job)
@@ -160,7 +167,7 @@ def create_job(
 
 
 def cancel_job(db: Session, queue: QueueAdapter, job_id: str) -> Job | None:
-    job = db.get(Job, job_id)
+    job = db.get(Job, job_id, with_for_update=True)
     if not job:
         return None
     if job.status in ("completed", "cancelled"):

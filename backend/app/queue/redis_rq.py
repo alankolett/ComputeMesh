@@ -34,6 +34,7 @@ class RedisRQAdapter(QueueAdapter):
                 timedelta(seconds=delay_seconds),
                 "worker_tasks.execute_envelope",
                 envelope,
+                job_id=envelope.get("rq_job_id"),
                 job_timeout=self.default_timeout,
                 meta={"task_id": envelope.get("task_id"), "job_id": envelope.get("job_id")},
             )
@@ -41,6 +42,7 @@ class RedisRQAdapter(QueueAdapter):
             job = self.queue.enqueue(
                 "worker_tasks.execute_envelope",
                 envelope,
+                job_id=envelope.get("rq_job_id"),
                 job_timeout=self.default_timeout,
                 meta={"task_id": envelope.get("task_id"), "job_id": envelope.get("job_id")},
             )

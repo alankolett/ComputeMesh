@@ -4,7 +4,7 @@
 
 **A fault-tolerant distributed computing network prototype with Dockerized worker nodes, deterministic SHA-256 verification, real-time telemetry, and an immutable Solidity completion ledger.**
 
-![Tests](https://img.shields.io/badge/tests-36%20checks-10b981?style=flat-square&labelColor=09090b)
+![Tests](https://img.shields.io/badge/tests-37%20checks-10b981?style=flat-square&labelColor=09090b)
 ![Backend](https://img.shields.io/badge/backend-FastAPI%20%2B%20Python%203.12-fafafa?style=flat-square&labelColor=09090b)
 ![Frontend](https://img.shields.io/badge/frontend-React%2018%20%2B%20TS%20%2B%20Vite-fafafa?style=flat-square&labelColor=09090b)
 ![Queue](https://img.shields.io/badge/broker-Redis%20%2B%20RQ%20%7C%20SQS-fafafa?style=flat-square&labelColor=09090b)
@@ -22,6 +22,10 @@
 </p>
 
 ## Overview
+
+[Open the live console](https://computemesh-six.vercel.app/) · [Check API health](https://computemesh-six.vercel.app/api/health)
+
+The public demo uses virtual workers and temporary storage. Reports and ledger entries can disappear on restart. Use generated test data only.
 
 ComputeMesh models the full lifecycle of a verifiable distributed compute job—from decomposition and queuing to node failure recovery, adversarial output checking, and immutable proof settlement:
 
@@ -406,6 +410,8 @@ This setup runs the image kernels inside the API with five virtual workers. The 
 
 ## Quick Start (Docker Compose)
 
+Docker publishes services on loopback. Override `UI_PORT`, `API_PORT` or `CHAIN_PORT` if the default host ports are occupied. For a health-checked startup run `docker compose up -d --build --wait`, then check that `/api/workers` lists five online workers. Stop the stack with `docker compose stop` to keep the volumes.
+
 ```bash
 git clone https://github.com/alankolett/ComputeMesh.git
 cd ComputeMesh
@@ -428,7 +434,7 @@ curl -s http://localhost:8000/api/workers | jq '[.[] | {name, status}]'
 
 ## Deploying on Vercel (Multi-Service)
 
-Import the repository root into [Vercel Services](https://vercel.com/docs/services). Keep the root at `./`. The [routing configuration](vercel.json) sends `/api/*` to FastAPI and other requests to Vite. The worker and contracts services stay private. The frontend build enables polling on both preview and custom domains.
+Import the repository root into [Vercel Services](https://vercel.com/docs/services). Keep the root at `./`. The [routing configuration](vercel.json) sends `/api/*` to FastAPI and other requests to Vite. The worker and contracts services stay private. Both Python services use Python 3.12 containers built from their respective `Dockerfile.vercel` files. Keep `contracts/scripts/start.sh` in LF format on Windows. The frontend build enables polling on both preview and custom domains.
 
 1. Restrict access to the deployment. The prototype exposes job submission and worker controls without operator authentication. Replace development values for `WORKER_SHARED_SECRET`, `API_SECRET_KEY` and `SEED_ADMIN_PASSWORD`.
 2. Set `QUEUE_BACKEND=vercel`. Service bindings supply `WORKER_URL` and `CONTRACTS_URL`. Only select `redis` if you also run persistent RQ consumers.
@@ -458,7 +464,7 @@ See [`.env.example`](.env.example) for the complete template. Key settings:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `DATABASE_URL` | Postgres in Compose / `/tmp` SQLite on Vercel | SQLAlchemy database connection URL |
-| `QUEUE_BACKEND` | `redis` (`vercel` auto if `VERCEL` & no `REDIS_URL`) | `redis`, `sqs`, or `vercel` |
+| `QUEUE_BACKEND` | `redis` (`vercel` on Vercel unless explicitly overridden) | `redis`, `sqs`, or `vercel` |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis URL for RQ queue and worker control pub/sub |
 | `WORKER_SHARED_SECRET` | *(change in prod)* | Shared secret validated via HMAC on internal worker routes |
 | `HEARTBEAT_INTERVAL_SECONDS` | `2.0` | Worker heartbeat frequency |
@@ -476,12 +482,12 @@ Run each command in the indicated directory. Activate the Python environment fir
 
 | Directory | Command | Tests | Coverage |
 | --- | --- | ---: | --- |
-| `backend` | `python -m pytest` | 18 | Jobs, reports, worker authentication, recovery timers, offline submissions, verification, benchmarks and serverless execution |
+| `backend` | `python -m pytest` | 19 | RQ publication ordering, jobs, reports, worker authentication, recovery timers, offline submissions, verification, benchmarks and serverless execution |
 | `worker` | `python -m pytest` | 9 | Seven kernels, tamper detection and task validation |
 | `frontend` | `npm ci && npm test && npm run build` | 5 | Navigation, components, default job validity, UTC dates and a separate production build |
 | `contracts` | `npm ci && npm test` | 4 | Completion records, duplicates, permissions and validation |
 
-The 36 tests exercise individual services and local integrations. Run a deployment smoke test separately to check network bindings, database migrations and persistence.
+The 37 tests exercise individual services and local integrations. Run a deployment smoke test separately to check network bindings, database migrations and persistence.
 
 ---
 
@@ -489,7 +495,7 @@ The 36 tests exercise individual services and local integrations. Run a deployme
 
 Full transparency matrix: [`docs/feature-matrix.md`](docs/feature-matrix.md).
 
-- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, responsive eight-view React console, Vercel Services multi-service config & internal bindings, 36 automated tests.
+- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, responsive eight-view React console, Vercel Services multi-service config & internal bindings, 37 automated tests.
 - **Simulated (Prototype Scope)**: Integer simulated credits (not cryptocurrency), Redis pub/sub disconnect simulation (real `docker stop` triggers the identical recovery path), procedural synthetic input frames, optional 1-bit tamper injection, ephemeral local Hardhat chain.
 - **Optional / Future**: AWS SQS + Lambda production deployment, presigned S3/MinIO user image uploads, RBAC auth middleware on operator mutation routes, Kubernetes/KEDA autoscaling.
 

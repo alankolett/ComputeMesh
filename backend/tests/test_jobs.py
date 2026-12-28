@@ -72,3 +72,25 @@ def test_report_export(client, worker_headers):
     assert body["job"]["status"] == "completed"
     assert body["job"]["final_output_hash"] is not None
     assert body["job"]["simulated_credits"] > 0
+
+
+def test_redis_job_ids_visible_before_publication(client, fake_queue, monkeypatch):
+    from app.database import SessionLocal
+    from app.models import Task
+
+    published = []
+
+    def publish(envelope):
+        # A separate worker transaction can run immediately after enqueue.
+        with SessionLocal() as reader:
+            task = reader.get(Task, envelope["task_id"])
+            assert task.rq_job_id == envelope["rq_job_id"]
+            published.append(task.rq_job_id)
+        return envelope["rq_job_id"]
+
+    monkeypatch.setattr(fake_queue, "name", "redis")
+    monkeypatch.setattr(fake_queue, "enqueue_task", publish)
+    job = client.post("/api/jobs", json={"title": "Rapid claims", "total_tasks": 4}).raise_for_status().json()
+    assert len(set(published)) == 4
+    client.post(f"/api/jobs/{job['id']}/cancel").raise_for_status()
+    assert set(fake_queue.cancelled) == set(published)

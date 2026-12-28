@@ -40,7 +40,9 @@ def claim_task(db: Session, req: TaskClaimRequest) -> dict[str, Any]:
     if not task:
         return {"accepted": False, "reason": "task_not_found"}
 
-    job = db.get(Job, task.job_id)
+    # Serialize counters for this job and re-read the task after any lock wait.
+    job = db.get(Job, task.job_id, with_for_update=True, populate_existing=True)
+    db.refresh(task)
     if not job or job.status == "cancelled":
         return {"accepted": False, "reason": "job_cancelled"}
 
@@ -106,7 +108,9 @@ def submit_task_result(
     if not task:
         return {"accepted": False, "status": "task_not_found"}
 
-    job = db.get(Job, task.job_id)
+    # Serialize counters for this job and re-read the task after any lock wait.
+    job = db.get(Job, task.job_id, with_for_update=True, populate_existing=True)
+    db.refresh(task)
     if not job:
         return {"accepted": False, "status": "job_not_found"}
 
@@ -315,7 +319,9 @@ def fail_task_attempt(db: Session, queue: QueueAdapter, task_id: str, req: TaskF
     task = db.get(Task, task_id)
     if not task:
         return {"accepted": False, "status": "task_not_found"}
-    job = db.get(Job, task.job_id)
+    # Serialize counters for this job and re-read the task after any lock wait.
+    job = db.get(Job, task.job_id, with_for_update=True, populate_existing=True)
+    db.refresh(task)
     worker = db.get(Worker, req.worker_id)
     if worker:
         worker.failed_tasks += 1
@@ -335,7 +341,7 @@ def fail_task_attempt(db: Session, queue: QueueAdapter, task_id: str, req: TaskF
 
 
 def _try_finalize_job(db: Session, job: Job) -> None:
-    db.refresh(job)
+    db.refresh(job, with_for_update=True)
     sync_job_counters(db, job)
     if job.status in ("completed", "cancelled", "failed"):
         return
@@ -344,6 +350,12 @@ def _try_finalize_job(db: Session, job: Job) -> None:
         return
 
     # Check if any sampled verifications are still pending
+    # A primary result can commit just before its sampling record is created.
+    if db.scalar(select(Task.id).where(
+        Task.job_id == job.id, Task.status == "completed",
+        Task.requires_verification.is_(True), Task.verification_status == "none",
+    ).limit(1)):
+        return
     pending_verifications = db.scalar(
         select(func.count(VerificationRecord.id)).where(
             VerificationRecord.job_id == job.id,

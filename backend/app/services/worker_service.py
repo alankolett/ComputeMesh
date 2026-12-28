@@ -225,7 +225,7 @@ def _requeue_or_fail_task(
     dead_worker: Worker | None,
     backoff_base: float,
 ) -> tuple[int, int]:
-    job = db.get(Job, task.job_id)
+    job = db.get(Job, task.job_id, with_for_update=True)
     if not job or job.status == "cancelled":
         task.status = "cancelled"
         return 0, 0

@@ -66,8 +66,9 @@ def schedule_task_verification(
         "exclude_worker_names": exclusions,
         "inject_tamper": inject_tamper and not is_reverification,
     }
-    queue.enqueue_task(envelope)
+    # Fast RQ consumers must be able to read the verification record.
     db.commit()
+    queue.enqueue_task(envelope)
     db.refresh(record)
 
     broadcaster.publish(
@@ -95,6 +96,7 @@ def evaluate_verification_result(
     is_reverification: bool = False,
 ) -> VerificationRecord:
     """Compare independent worker SHA-256 hash against primary result and re-verify mismatches."""
+    db.refresh(job, with_for_update=True)
     now = utcnow()
     if is_reverification:
         record.reverifier_worker_name = worker.name
