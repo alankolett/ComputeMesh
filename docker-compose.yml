@@ -64,8 +64,9 @@ services:
     restart: unless-stopped
     environment:
       PORT: "8545"
+      DEPLOYMENT_OUT_DIR: /shared/contracts
     ports:
-      - "8545:8545"
+      - "127.0.0.1:${CHAIN_PORT:-8545}:8545"
     volumes:
       - contract_shared:/shared/contracts
     healthcheck:
@@ -82,7 +83,7 @@ services:
     container_name: computemesh-backend
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -163,7 +164,7 @@ services:
     container_name: computemesh-frontend
     restart: unless-stopped
     ports:
-      - "5173:80"
+      - "127.0.0.1:${UI_PORT:-5173}:80"
     depends_on:
       backend:
         condition: service_healthy

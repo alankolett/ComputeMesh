@@ -1,14 +1,15 @@
 #!/bin/sh
 set -e
 
-OUT_DIR="${DEPLOYMENT_OUT_DIR:-/shared/contracts}"
+OUT_DIR="${DEPLOYMENT_OUT_DIR:-/tmp/contracts}"
+export HOME=/tmp
 INTERNAL_PORT="${HARDHAT_INTERNAL_PORT:-8546}"
 PUBLIC_PORT="${PORT:-80}"
 
 mkdir -p "$OUT_DIR"
 
 echo "Starting local Hardhat node on 127.0.0.1:${INTERNAL_PORT}..."
-npx hardhat node --hostname 127.0.0.1 --port "$INTERNAL_PORT" &
+./node_modules/.bin/hardhat node --hostname 127.0.0.1 --port "$INTERNAL_PORT" &
 NODE_PID=$!
 
 # Wait until Hardhat JSON-RPC is ready
@@ -20,7 +21,7 @@ for i in $(seq 1 60); do
 done
 
 echo "Deploying ComputeMeshRegistry contract..."
-HARDHAT_RPC_URL="http://127.0.0.1:${INTERNAL_PORT}" DEPLOYMENT_OUT_DIR="$OUT_DIR" npx hardhat run scripts/deploy.js --network localhost
+HARDHAT_RPC_URL="http://127.0.0.1:${INTERNAL_PORT}" DEPLOYMENT_OUT_DIR="$OUT_DIR" ./node_modules/.bin/hardhat run --no-compile scripts/deploy.js --network localhost
 
 echo "Starting HTTP gateway on 0.0.0.0:${PUBLIC_PORT}..."
 PORT="$PUBLIC_PORT" HARDHAT_INTERNAL_PORT="$INTERNAL_PORT" DEPLOYMENT_OUT_DIR="$OUT_DIR" node scripts/server.js &

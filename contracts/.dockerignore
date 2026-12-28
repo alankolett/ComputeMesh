@@ -1,0 +1,11 @@
+node_modules
+dist
+**/__pycache__
+.venv
+.env*
+*.db
+*.tsbuildinfo
+.pytest_cache
+artifacts
+cache
+deployments
