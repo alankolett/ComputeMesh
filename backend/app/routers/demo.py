@@ -15,6 +15,9 @@ router = APIRouter(prefix="/api/demo", tags=["demo"])
 
 @router.post("/run", response_model=JobOut)
 def run_flagship_demo(payload: DemoRunRequest = DemoRunRequest(), db: Session = Depends(get_db)) -> Job:
+    from app.services.worker_service import restore_timed_workers
+
+    restore_timed_workers(db, get_queue_adapter())
     return start_flagship_demo(db=db, queue=get_queue_adapter(), req=payload)
 
 

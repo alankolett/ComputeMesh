@@ -4,14 +4,14 @@
 
 **A fault-tolerant distributed computing network prototype with Dockerized worker nodes, deterministic SHA-256 verification, real-time telemetry, and an immutable Solidity completion ledger.**
 
-![Tests](https://img.shields.io/badge/tests-27%2F27%20passing-10b981?style=flat-square&labelColor=09090b)
+![Tests](https://img.shields.io/badge/tests-36%20checks-10b981?style=flat-square&labelColor=09090b)
 ![Backend](https://img.shields.io/badge/backend-FastAPI%20%2B%20Python%203.12-fafafa?style=flat-square&labelColor=09090b)
 ![Frontend](https://img.shields.io/badge/frontend-React%2018%20%2B%20TS%20%2B%20Vite-fafafa?style=flat-square&labelColor=09090b)
 ![Queue](https://img.shields.io/badge/broker-Redis%20%2B%20RQ%20%7C%20SQS-fafafa?style=flat-square&labelColor=09090b)
 ![Contracts](https://img.shields.io/badge/contracts-Solidity%200.8.24%20%2B%20Hardhat-fafafa?style=flat-square&labelColor=09090b)
 ![Deploy](https://img.shields.io/badge/deploy-Docker%20Compose%20%7C%20Vercel%20Services-fafafa?style=flat-square&labelColor=09090b)
 
-[Overview](#overview) · [Architecture](#architecture) · [Core Guarantees](#core-distributed-systems-guarantees) · [Quick Start](#quick-start-docker-compose) · [Vercel Services](#deploying-on-vercel-multi-service) · [API](#api-reference) · [Benchmarks](#benchmarks) · [Tests](#testing)
+[Overview](#overview) · [Architecture](#architecture) · [Core Guarantees](#core-distributed-systems-guarantees) · [Local demo](#run-locally-without-docker) · [Docker](#quick-start-docker-compose) · [Vercel Services](#deploying-on-vercel-multi-service) · [API](#api-reference) · [Benchmarks](#benchmarks) · [Tests](#testing)
 
 </div>
 
@@ -100,7 +100,7 @@ flowchart LR
 | `worker` | `worker/` | FastAPI (`app:app`) | Internal only | — |
 | `contracts` | `contracts/` | Container (`Dockerfile`, `PORT=80`) | Internal only | — |
 
-When `VERCEL` is set without `REDIS_URL`, `backend` automatically selects `VercelWorkerAdapter` ([`backend/app/queue/http_worker_adapter.py`](backend/app/queue/http_worker_adapter.py)) and invokes the private `worker` service over `WORKER_URL` with HTTP keep-alive. Without `DATABASE_URL`, it defaults to writable `sqlite:////tmp/computemesh.db`. When running Docker Compose, `PostgreSQL`, `Redis + RQ`, 5 persistent worker daemons, and `Hardhat` are always active.
+When `VERCEL` is set without an explicit `QUEUE_BACKEND`, `backend` automatically selects `VercelWorkerAdapter` ([`backend/app/queue/http_worker_adapter.py`](backend/app/queue/http_worker_adapter.py)) and invokes the private `worker` service over `WORKER_URL` with HTTP keep-alive. Without `DATABASE_URL`, it defaults to writable `sqlite:////tmp/computemesh.db`. When running Docker Compose, `PostgreSQL`, `Redis + RQ`, 5 persistent worker daemons, and `Hardhat` are always active.
 
 ---
 
@@ -230,11 +230,11 @@ Building and stress-testing the real 100-task pipeline uncovered three genuine d
 
 ## Control Plane Console
 
-A flat, monochrome engineering console (inspired by Linear, Tailscale, and Vercel Logs) built with **React 18 + TypeScript + Vite + Tailwind CSS + Recharts**. Fully responsive with a collapsible mobile navigation drawer and a global **`⌘K` / `Ctrl+K` Command Palette**.
+The React console groups the eight views by monitoring, workloads and tools. Use **Ctrl+K** or **⌘K** for commands. On smaller screens, open the menu beside the page title.
 
-| Route / View | Capabilities |
+| View | What you can do |
 | --- | --- |
-| **Overview** | 4-column flat metric strip, slim demo status bar with `report.json` export, schematic SVG topology (`fastapi → redis + rq → worker-1..5 → registry`), stdout WebSocket event stream, recent jobs table with copyable hashes |
+| **Overview** | Open a metric to inspect its details, see worker connections and busy slots, create jobs, follow progress and download the latest demo report. The compact diagram shows up to eight workers. |
 | **Live Topology** | Interactive node map with live CPU/memory/heartbeat telemetry, slot utilization pips, Recharts completed-tasks chart, and slide-in node inspector drawer |
 | **Job Explorer** | Submit allowlisted jobs (task type, count, chunk size, verification sample rate), status filter pills, interactive task chunk grid, cancel running jobs, export JSON report |
 | **Task Details** | Canonical SHA-256 hash inspector, retained PNG preview thumbnail, submission/attempt audit table (showing `accepted`, `duplicate_rejected`, `stale_rejected`, `tampered`), manual verify / tamper triggers |
@@ -378,6 +378,32 @@ Full threat model and production hardening checklist: [`docs/security.md`](docs/
 
 ---
 
+## Run locally without Docker
+
+Use Python 3.12 and Node.js 22 or 24. From the repository root in PowerShell, start the API in one terminal.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r backend/requirements.txt
+Set-Location backend
+$env:QUEUE_BACKEND = "vercel"
+$env:DATABASE_URL = "sqlite:///./local-demo.db"
+$env:BLOCKCHAIN_ENABLED = "false"
+..\.venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+From the repository root in a second terminal, start the console.
+
+```powershell
+Set-Location frontend
+npm.cmd ci
+npm.cmd run dev -- --host 127.0.0.1
+```
+
+Open [the console](http://127.0.0.1:5173) and choose **New job**. The default job processes 25 images. Then choose **Run demo** and check the report for 100 completions, 10 verified tasks and a simulated recovery. Timed disconnections expire on the next dashboard or worker refresh. Use **Failure Lab** to reconnect a worker manually.
+
+This setup runs the image kernels inside the API with five virtual workers. The simulation stores data in `backend/local-demo.db`. The ledger is disabled. Use Compose below to test independent worker processes, Redis delivery and the local chain.
+
 ## Quick Start (Docker Compose)
 
 ```bash
@@ -402,17 +428,14 @@ curl -s http://localhost:8000/api/workers | jq '[.[] | {name, status}]'
 
 ## Deploying on Vercel (Multi-Service)
 
-Root [`vercel.json`](vercel.json) configures all four services under Vercel's **Services** preset with internal bindings (`CONTRACTS_URL`, `WORKER_URL`).
+Import the repository root into [Vercel Services](https://vercel.com/docs/services). Keep the root at `./`. The [routing configuration](vercel.json) sends `/api/*` to FastAPI and other requests to Vite. The worker and contracts services stay private. The frontend build enables polling on both preview and custom domains.
 
-1. Open [vercel.com/new](https://vercel.com/new) and import `alankolett/ComputeMesh`.
-2. Keep **Root Directory** at `./` and **Application Preset** as **Services**.
-3. Click **Deploy**.
-4. *(Recommended for persistent state)* Set these Vercel Environment Variables:
-   - `DATABASE_URL` — managed PostgreSQL (e.g., Neon)
-   - `REDIS_URL` — managed Redis (e.g., Upstash)
-   - `WORKER_SHARED_SECRET` — strong random shared secret
+1. Restrict access to the deployment. The prototype exposes job submission and worker controls without operator authentication. Replace development values for `WORKER_SHARED_SECRET`, `API_SECRET_KEY` and `SEED_ADMIN_PASSWORD`.
+2. Set `QUEUE_BACKEND=vercel`. Service bindings supply `WORKER_URL` and `CONTRACTS_URL`. Only select `redis` if you also run persistent RQ consumers.
+3. For shared state, set `DATABASE_URL` to a managed PostgreSQL URL using `postgresql+psycopg://`. With the same URL exported locally, run `python -m alembic upgrade head` from `backend/` before the first deployment. Without it, each instance uses its own temporary SQLite file and jobs may disappear between requests.
+4. Deploy a preview. Check `/api/health`, `/api/dashboard/overview` and `/api/blockchain/status`. Submit a small job, inspect its tasks, and check the transaction before trying the longer demo.
 
-> **Important Vercel Serverless Note:** Without an external `DATABASE_URL`, Vercel uses ephemeral `/tmp/computemesh.db` per serverless function instance—so consecutive requests hitting different cold-started instances won't share state until you attach a shared Postgres database (e.g., **Neon**). When `WORKER_URL` is unreachable during a cold start, ComputeMesh falls back cleanly to the identical `CM1` deterministic Pillow kernel ([`backend/app/services/local_compute.py`](backend/app/services/local_compute.py)) so jobs still complete `100/100`. The in-memory Hardhat container also resets on restarts.
+The HTTP adapter runs tasks within the request and falls back to local computation if the worker is unreachable. Long jobs can exceed hosting time limits. Worker recovery and CPU readings are simulated in this mode. Hardhat state resets when the container restarts.
 
 ---
 
@@ -449,14 +472,16 @@ See [`.env.example`](.env.example) for the complete template. Key settings:
 
 ## Testing
 
-All **31 automated tests** pass cleanly:
+Run each command in the indicated directory. Activate the Python environment first. The backend tests use a dedicated temporary SQLite database.
 
-| Suite | Command | Count | Covers |
-| --- | --- | :---: | --- |
-| **Solidity (Hardhat)** | `docker compose run --rm --no-deps hardhat npx hardhat test` | **4 / 4** | Record completion, `JobCompleted` event, duplicate revert, recorder auth, input validation |
-| **Backend (Pytest)** | `make test-backend` | **15 / 15** | Job lifecycle/cancel/report, task allowlist, HMAC auth, parameter sanitization, `CONTRACTS_URL` precedence, Vercel monitor guard, empty env defaults, `CM1` fallback determinism, unreachable `WORKER_URL` fallback, DB event hydration, tamper mismatch & 3-worker re-verify, missed-heartbeat requeue & stale/dupe rejection |
-| **Worker (Pytest)** | `make test-worker` | **9 / 9** | Determinism across all 7 kernels, tamper SHA-256 divergence, unapproved task rejection |
-| **Frontend (Vitest)** | `cd frontend && npm test` | **3 / 3** | `StatusBadge`, `MetricCard`, 8-page navigation & blockchain disclaimer |
+| Directory | Command | Tests | Coverage |
+| --- | --- | ---: | --- |
+| `backend` | `python -m pytest` | 18 | Jobs, reports, worker authentication, recovery timers, offline submissions, verification, benchmarks and serverless execution |
+| `worker` | `python -m pytest` | 9 | Seven kernels, tamper detection and task validation |
+| `frontend` | `npm ci && npm test && npm run build` | 5 | Navigation, components, default job validity, UTC dates and a separate production build |
+| `contracts` | `npm ci && npm test` | 4 | Completion records, duplicates, permissions and validation |
+
+The 36 tests exercise individual services and local integrations. Run a deployment smoke test separately to check network bindings, database migrations and persistence.
 
 ---
 
@@ -464,7 +489,7 @@ All **31 automated tests** pass cleanly:
 
 Full transparency matrix: [`docs/feature-matrix.md`](docs/feature-matrix.md).
 
-- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, 8-view flat matte-zinc React console, Vercel Services multi-service config & internal bindings, 31 automated tests.
+- **Implemented (Real Execution)**: PostgreSQL + Alembic schema, Redis + RQ broker, 5 isolated Docker workers, heartbeat recovery & exponential backoff, `attempt_token` fencing, deterministic Pillow kernels & `CM1` SHA-256 hashing, dual-worker verification + tamper re-verification, `ComputeMeshRegistry.sol` on Hardhat + Web3.py, responsive eight-view React console, Vercel Services multi-service config & internal bindings, 36 automated tests.
 - **Simulated (Prototype Scope)**: Integer simulated credits (not cryptocurrency), Redis pub/sub disconnect simulation (real `docker stop` triggers the identical recovery path), procedural synthetic input frames, optional 1-bit tamper injection, ephemeral local Hardhat chain.
 - **Optional / Future**: AWS SQS + Lambda production deployment, presigned S3/MinIO user image uploads, RBAC auth middleware on operator mutation routes, Kubernetes/KEDA autoscaling.
 

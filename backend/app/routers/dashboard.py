@@ -25,6 +25,9 @@ router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 @router.get("/overview")
 def dashboard_overview(db: Session = Depends(get_db)) -> dict:
+    from app.services.worker_service import restore_timed_workers
+
+    restore_timed_workers(db, get_queue_adapter())
     workers = db.scalars(select(Worker).order_by(Worker.name)).all()
     online_workers = sum(1 for w in workers if w.status == "online")
     degraded_workers = sum(1 for w in workers if w.status == "degraded")

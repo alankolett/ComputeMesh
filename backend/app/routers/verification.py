@@ -41,7 +41,7 @@ def list_verifications(
 
     return {
         "summary": {
-            "total": len(records),
+            "total": matched + reverified + mismatches + pending,
             "matched": int(matched),
             "reverified_match": int(reverified),
             "mismatch": int(mismatches),

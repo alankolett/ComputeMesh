@@ -224,6 +224,7 @@ def evaluate_verification_result(
 
 
 def _count_verified_tasks(db: Session, job_id: str) -> int:
+    db.flush()  # Sessions disable autoflush. Include the match just recorded.
     rows = db.scalars(
         select(VerificationRecord.task_id).where(
             VerificationRecord.job_id == job_id,

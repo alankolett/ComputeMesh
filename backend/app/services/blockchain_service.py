@@ -114,6 +114,8 @@ class BlockchainService:
 
     def record_job_completion(self, db: Session, job: Job) -> BlockchainTransaction | None:
         """Record a completed job on-chain, enforcing idempotency off-chain and on-chain."""
+        if not get_settings().blockchain_enabled:
+            return None
         existing = db.scalar(select(BlockchainTransaction).where(BlockchainTransaction.job_id == job.id))
         if existing and existing.status == "confirmed":
             logger.info("Job %s already recorded on-chain (tx=%s); skipping duplicate.", job.id, existing.tx_hash)

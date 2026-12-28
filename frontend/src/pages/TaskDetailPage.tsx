@@ -25,7 +25,7 @@ export const TaskDetailPage: React.FC<{ initialTaskId?: string | null }> = ({ in
       .tasks({ limit: 80 })
       .then((list) => {
         setTasks(list);
-        if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+        setSelectedId(current => current ?? list[0]?.id ?? null);
       })
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   };
@@ -40,10 +40,16 @@ export const TaskDetailPage: React.FC<{ initialTaskId?: string | null }> = ({ in
     if (initialTaskId) setSelectedId(initialTaskId);
   }, [initialTaskId]);
 
+  const selected = React.useRef(selectedId);
+  selected.current = selectedId;
+  const latest = React.useRef(0);
   const loadDetail = (id: string) => {
+    if (selected.current !== id) return;
+    const request = ++latest.current;
     api
       .taskDetail(id)
       .then((d) => {
+        if (request !== latest.current) return;
         setDetail(d);
         setError(null);
       })
@@ -52,6 +58,7 @@ export const TaskDetailPage: React.FC<{ initialTaskId?: string | null }> = ({ in
 
   useEffect(() => {
     if (!selectedId) return;
+    setDetail(null);
     loadDetail(selectedId);
     const t = window.setInterval(() => loadDetail(selectedId), 2500);
     return () => window.clearInterval(t);

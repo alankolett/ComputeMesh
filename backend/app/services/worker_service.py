@@ -379,6 +379,22 @@ def simulate_worker_disconnect(
     return worker
 
 
+def restore_timed_workers(db: Session, queue: QueueAdapter) -> None:
+    """Virtual workers have no heartbeat process. Apply elapsed timers on access."""
+    if queue.name != "vercel-worker":
+        return
+    for worker in db.scalars(select(Worker).where(Worker.simulated_disconnect.is_(True))).all():
+        if not worker.disconnected_at:
+            continue
+        event = db.scalar(select(FailureEvent).where(
+            FailureEvent.worker_id == worker.id,
+            FailureEvent.event_type == "disconnect_simulated",
+        ).order_by(FailureEvent.created_at.desc()).limit(1))
+        duration = event.details.get("duration_seconds") if event else None
+        if duration is not None and utcnow() >= _as_aware(worker.disconnected_at) + timedelta(seconds=duration):
+            reconnect_worker(db, queue, worker.id)
+
+
 def reconnect_worker(db: Session, queue: QueueAdapter, worker_id: str) -> Worker | None:
     worker = db.get(Worker, worker_id)
     if not worker:

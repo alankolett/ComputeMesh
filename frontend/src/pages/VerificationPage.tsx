@@ -60,7 +60,7 @@ export const VerificationPage: React.FC<{ onSelectTask: (taskId: string) => void
       setRecords(v.records);
       setCompletedTasks(t);
       setError(null);
-      if (!selectedTaskId && t.length > 0) setSelectedTaskId(t[0].id);
+      setSelectedTaskId(current => t.some(task => task.id === current) ? current : t[0]?.id ?? "");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }

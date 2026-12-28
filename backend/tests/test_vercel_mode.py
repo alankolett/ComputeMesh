@@ -17,6 +17,10 @@ def test_vercel_empty_env_vars_default_safely(monkeypatch):
         s = get_settings()
         assert s.resolved_database_url == "sqlite:////tmp/computemesh.db"
         assert s.resolved_queue_backend == "vercel"
+        monkeypatch.setenv("REDIS_URL", "redis://example.invalid")
+        assert s.resolved_queue_backend == "vercel"
+        monkeypatch.setenv("QUEUE_BACKEND", "redis")
+        assert s.resolved_queue_backend == "redis"
     finally:
         get_settings.cache_clear()
 

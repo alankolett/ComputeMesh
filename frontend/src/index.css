@@ -116,3 +116,61 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #42424a;
 }
+
+/* Shared console surfaces and controls */
+.app-backdrop { background:#0b0e17; color:#edf0ff; height:100dvh }
+.app-backdrop aside, .app-backdrop header { background:#101420; border-color:#262c40 }
+.app-backdrop main { scrollbar-gutter:stable; }
+.app-backdrop main > .animate-view { max-width:1540px; margin:auto }
+.panel, .panel-elevated, .action { background:#131827; border:1px solid #292f44; border-radius:13px }
+.panel-elevated { background:#191f30 }
+.app-backdrop :is(.text-zinc-500,.text-zinc-600) { color:#939db6 }
+.app-backdrop .text-zinc-400 { color:#aeb7cd }
+.app-backdrop .border-b,.app-backdrop .border-t { border-color:#292f44 }
+.app-backdrop nav button[aria-current] { background:#302957; color:#c2b6ff }
+nav button[aria-current] svg { color:#b29fff }
+.nav-group { text-transform:uppercase; font-size:10px; font-weight:600; letter-spacing:.14em; color:#8791ad; padding:27px 12px 11px }
+.action { display:inline-flex; justify-content:center; align-items:center; gap:9px; padding:0 12px; height:37px; border-radius:8px; font-size:13px; color:#bbc4dc; font-weight:500; white-space:nowrap }
+.action.primary { background:#7256ed; border-color:#937ffe; color:white; padding:0 16px }
+.action:hover, .stat:hover, .job-row:hover { background-color:#1c2236; border-color:#504776 }
+.action.primary:hover { background:#8166ff }
+button:disabled { opacity:.65; cursor:wait }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #b19aff; outline-offset:-2px }
+.dashboard { display:grid; gap:18px; font-size:14px; font-variant-numeric:tabular-nums }
+.dashboard section { min-width:0; overflow:hidden }
+.stats, .overview-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px }
+.stat { padding:17px 20px; text-align:left; color:#c4cbe0; font-size:13px }
+.stat strong { display:block; color:#fafbff; font-size:30px; font-weight:600; margin:3px 0; letter-spacing:-.04em }
+.stat small { color:#8993af; font-size:20px; font-weight:400 }
+.muted { color:#9ba6c1; font-size:12px }
+.overview-grid { grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr) }
+.section-title { display:flex; align-items:center; padding:0 20px; min-height:56px; gap:14px }
+.section-title h2 { margin-right:auto; font-size:16px; font-weight:600; letter-spacing:-.02em }
+.section-title button { display:flex; align-items:center; gap:5px; font-size:13px; color:#b9aaff }
+.section-title button:hover { color:white }
+.mesh { background:radial-gradient(#3a405d 0.8px, transparent 1px) center / 16px 16px, #101524; border-top:1px solid #242c41 }
+.worker { padding:13px 0; border-top:1px solid #262c40 }
+.meter { display:block; height:5px; border-radius:5px; background:#31384e; overflow:hidden }
+.meter > * { display:block; background:#907bff; height:100% }
+.job-row { width:100%; padding:14px 20px; text-align:left; border-top:1px solid #262c40; display:grid; grid-template-columns:minmax(0,2fr) 110px 100px 1fr 80px; align-items:center; gap:12px }
+@media(max-width:850px) {
+  .overview-grid { grid-template-columns:minmax(0,1fr) }
+  .stats { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+  .job-row { grid-template-columns:minmax(0,1fr) 100px }
+  .job-row span:last-child.muted { display:none }
+}
+@media(max-width:600px) {
+  .app-backdrop header { height:60px; padding:0 10px; gap:6px }
+  header h1 { font-size:15px!important; line-height:1.15!important }
+  .action,.action.primary { padding:0 8px; font-size:12px; gap:4px }
+  .action .kbd { display:none }
+  .stat { padding:12px; font-size:12px }
+  .stat strong { font-size:25px }
+  .muted { font-size:11px }
+  .section-title { padding:0 12px; gap:8px }
+  .section-title h2 { font-size:14px }
+  .section-title button { font-size:12px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .animate-view,.animate-pulse,.animate-dash-flow { animation:none }
+}

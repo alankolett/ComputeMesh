@@ -1,0 +1,9 @@
+**/node_modules/**
+**/.venv/**
+**/__pycache__/**
+**/*.db
+**/*.tsbuildinfo
+frontend/dist/**
+contracts/artifacts/**
+contracts/cache/**
+docs/screenshots/**

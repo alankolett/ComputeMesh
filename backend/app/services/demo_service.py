@@ -58,16 +58,6 @@ def start_flagship_demo(db: Session, queue: QueueAdapter, req: DemoRunRequest) -
     )
     job = create_job(db=db, queue=queue, req=job_req, is_demo=True, demo_state=demo_state)
 
-    broadcaster.publish(
-        "demo_started",
-        {
-            "job_id": job.id,
-            "total_tasks": req.total_tasks,
-            "target_worker_name": demo_state["target_worker_name"],
-            "disconnect_after_tasks": req.disconnect_after_tasks,
-            "active_workers": len(online_workers),
-        },
-    )
     return job
 
 

@@ -6,15 +6,18 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { CommandPalette } from "./components/CommandPalette";
 import { OverviewPage } from "./pages/OverviewPage";
-import { TopologyPage } from "./pages/TopologyPage";
+const TopologyPage = React.lazy(() => import("./pages/TopologyPage").then(m => ({ default: m.TopologyPage })));
 import { JobsPage } from "./pages/JobsPage";
 import { TaskDetailPage } from "./pages/TaskDetailPage";
 import { FailureLabPage } from "./pages/FailureLabPage";
 import { VerificationPage } from "./pages/VerificationPage";
 import { BlockchainPage } from "./pages/BlockchainPage";
-import { BenchmarksPage } from "./pages/BenchmarksPage";
+const BenchmarksPage = React.lazy(() => import("./pages/BenchmarksPage").then(m => ({ default: m.BenchmarksPage })));
 
 export const App: React.FC = () => {
+  const [startCreating, setStartCreating] = useState(false);
+  const [launching, setLaunching] = useState(false);
+  const refreshing = useRef(false);
   const [page, setPage] = useState<PageKey>("overview");
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -34,13 +37,17 @@ export const App: React.FC = () => {
   };
 
   const refresh = useCallback(async () => {
+    if (refreshing.current) return;
+    refreshing.current = true;
     try {
-      const [ov, demo] = await Promise.all([api.overview(), api.latestDemo()]);
+      const [ov, demo] = await Promise.all([api.overview(), api.latestDemo().catch(() => undefined)]);
       setOverview(ov);
-      setLatestDemo(demo);
+      if (demo !== undefined) setLatestDemo(demo);
       setApiError(null);
     } catch (err) {
       setApiError(err instanceof Error ? err.message : "Backend API unreachable.");
+    } finally {
+      refreshing.current = false;
     }
   }, []);
 
@@ -61,7 +68,7 @@ export const App: React.FC = () => {
       (evt) => {
         setEvents((prev) => [...prev.slice(-119), evt]);
         if (
-          ["task_completed", "worker_offline", "task_requeued", "job_completed", "blockchain_recorded"].includes(
+          ["worker_offline", "task_requeued", "job_completed", "blockchain_recorded"].includes(
             evt.type
           )
         ) {
@@ -87,17 +94,21 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const demoRunning = Boolean(latestDemo && ["queued", "running", "verifying"].includes(latestDemo.status));
+  const demoRunning = launching || Boolean(latestDemo && ["queued", "running", "verifying"].includes(latestDemo.status));
 
   const handleRunDemo = async () => {
+    if (demoRunning) return;
+    setLaunching(true);
     try {
       const job = await api.runDemo({ total_tasks: 100, task_type: "edge_detect", disconnect_after_tasks: 28 });
       setLatestDemo(job);
       setPage("overview");
-      showToast("Flagship 100-task demo launched.");
+      showToast("Recovery demo Â· " + job.status);
       refresh();
     } catch (err) {
       showToast(`Failed to launch demo: ${err instanceof Error ? err.message : String(err)}`, "error");
+    } finally {
+      setLaunching(false);
     }
   };
 
@@ -117,7 +128,8 @@ export const App: React.FC = () => {
   };
 
   const navigate = (nextPage: PageKey, jobId?: string) => {
-    if (jobId) setSelectedJobId(jobId);
+    setStartCreating(false);
+    setSelectedJobId(jobId ?? null);
     setPage(nextPage);
   };
 
@@ -130,7 +142,7 @@ export const App: React.FC = () => {
     <div className="app-backdrop flex h-screen overflow-hidden text-zinc-100">
       <Sidebar
         active={page}
-        onSelect={setPage}
+        onSelect={navigate}
         onlineWorkers={overview?.metrics.online_workers ?? 0}
         totalWorkers={overview?.metrics.total_workers ?? 0}
         wsConnected={wsConnected}
@@ -162,20 +174,20 @@ export const App: React.FC = () => {
             </div>
           )}
 
-          {page === "overview" && (
+          <React.Suspense fallback={<p role="status">Loading view…</p>}>
+          {page === "overview" && (!apiError || overview) && (
             <OverviewPage
               data={overview}
-              events={events}
+              events={wsConnected ? events : []}
               latestDemo={latestDemo}
               onNavigate={navigate}
-              onRunDemo={handleRunDemo}
-              demoRunning={demoRunning}
+              onCreate={() => { setStartCreating(true); setSelectedJobId(null); setPage("jobs"); }}
             />
           )}
           {page === "topology" && (
             <TopologyPage
               workers={overview?.workers || []}
-              events={events}
+              events={wsConnected ? events : []}
               queueDepth={Number(overview?.queue.queued_count || 0)}
               blockchainConnected={Boolean(overview?.blockchain.connected)}
               onRefresh={refresh}
@@ -183,6 +195,7 @@ export const App: React.FC = () => {
           )}
           {page === "jobs" && (
             <JobsPage
+              startCreating={startCreating}
               initialJobId={selectedJobId}
               onSelectTask={openTask}
               onRefreshGlobal={refresh}
@@ -195,13 +208,14 @@ export const App: React.FC = () => {
           {page === "verification" && <VerificationPage onSelectTask={openTask} />}
           {page === "blockchain" && <BlockchainPage />}
           {page === "benchmarks" && <BenchmarksPage />}
+          </React.Suspense>
         </main>
       </div>
 
       <CommandPalette
         open={commandOpen}
         onClose={() => setCommandOpen(false)}
-        onNavigate={setPage}
+        onNavigate={navigate}
         onRunDemo={handleRunDemo}
         workers={overview?.workers || []}
         onDisconnectWorker={handleToggleWorker}

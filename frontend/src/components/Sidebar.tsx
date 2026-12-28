@@ -19,14 +19,14 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "overview", label: "Overview", icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
-  { key: "topology", label: "Live Topology", icon: <Network className="h-3.5 w-3.5" /> },
-  { key: "jobs", label: "Job Explorer", icon: <Cpu className="h-3.5 w-3.5" /> },
-  { key: "tasks", label: "Task Details", icon: <ListChecks className="h-3.5 w-3.5" /> },
-  { key: "failures", label: "Failure Lab", icon: <ShieldAlert className="h-3.5 w-3.5" /> },
-  { key: "verification", label: "Verification", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
-  { key: "blockchain", label: "Blockchain Ledger", icon: <Blocks className="h-3.5 w-3.5" /> },
-  { key: "benchmarks", label: "Benchmarks", icon: <BarChart3 className="h-3.5 w-3.5" /> },
+  { key: "overview", label: "Overview", icon: <LayoutDashboard className="h-[17px] w-[17px]" /> },
+  { key: "topology", label: "Live Topology", icon: <Network className="h-[17px] w-[17px]" /> },
+  { key: "jobs", label: "Job Explorer", icon: <Cpu className="h-[17px] w-[17px]" /> },
+  { key: "tasks", label: "Task Details", icon: <ListChecks className="h-[17px] w-[17px]" /> },
+  { key: "failures", label: "Failure Lab", icon: <ShieldAlert className="h-[17px] w-[17px]" /> },
+  { key: "verification", label: "Verification", icon: <ShieldCheck className="h-[17px] w-[17px]" /> },
+  { key: "blockchain", label: "Blockchain Ledger", icon: <Blocks className="h-[17px] w-[17px]" /> },
+  { key: "benchmarks", label: "Benchmarks", icon: <BarChart3 className="h-[17px] w-[17px]" /> },
 ];
 
 export const Sidebar: React.FC<{
@@ -40,15 +40,13 @@ export const Sidebar: React.FC<{
 }> = ({ active, onSelect, onlineWorkers, totalWorkers, wsConnected, mobileOpen, onCloseMobile }) => {
   const content = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between border-b border-[#232327] px-4 py-3.5">
+      <div className="flex items-center justify-between border-b border-[#232327] h-[72px] px-5">
         <div className="flex items-center gap-2">
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="6" height="6" rx="1" stroke="#fafafa" strokeWidth="1.5" />
-            <rect x="10.5" y="1.5" width="6" height="6" rx="1" stroke="#71717a" strokeWidth="1.5" />
-            <rect x="1.5" y="10.5" width="6" height="6" rx="1" stroke="#71717a" strokeWidth="1.5" />
-            <rect x="10.5" y="10.5" width="6" height="6" rx="1" fill="#fafafa" />
+          <svg width="30" height="32" viewBox="0 0 30 32" fill="none" aria-hidden="true">
+            <path d="M1 9 15 1 29 9 15 17Z" fill="#a69aff"/>
+            <path d="M1 14 15 22 29 14M1 21 15 29 29 21" stroke="#806aff" strokeWidth="4" strokeLinejoin="round"/>
           </svg>
-          <span className="text-[13px] font-semibold tracking-tight text-zinc-100">ComputeMesh</span>
+          <span className="text-lg font-semibold tracking-tight">ComputeMesh</span>
         </div>
         <button
           onClick={onCloseMobile}
@@ -59,18 +57,22 @@ export const Sidebar: React.FC<{
         </button>
       </div>
 
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
+      <nav className="flex-1 overflow-y-auto px-3">
         {NAV_ITEMS.map((item) => {
           const isActive = active === item.key;
           return (
+            <React.Fragment key={item.key}>
+            {(["overview","jobs","failures"].includes(item.key)) && <div className="nav-group">
+              {item.key === "overview" ? "Monitor" : item.key === "jobs" ? "Workloads" : "Tools"}
+            </div>}
             <button
-              key={item.key}
+              aria-current={isActive ? "page" : undefined}
               id={`nav-${item.key}`}
               onClick={() => {
                 onSelect(item.key);
                 onCloseMobile();
               }}
-              className={`flex w-full items-center gap-2.5 rounded-[5px] px-2.5 py-1.5 text-left text-[13px] transition-colors ${
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 mb-1 text-left text-[13px] transition-colors ${
                 isActive
                   ? "bg-[#1c1c21] font-medium text-zinc-100"
                   : "font-normal text-zinc-400 hover:bg-[#141418] hover:text-zinc-200"
@@ -78,23 +80,23 @@ export const Sidebar: React.FC<{
             >
               <span className={isActive ? "text-zinc-100" : "text-zinc-500"}>{item.icon}</span>
               <span>{item.label}</span>
-            </button>
+            </button></React.Fragment>
           );
         })}
       </nav>
 
       <div className="space-y-1.5 border-t border-[#232327] px-4 py-3 font-mono text-[11px] text-zinc-500">
         <div className="flex items-center justify-between">
-          <span>nodes</span>
+          <span>Workers</span>
           <span className="tabular-nums text-zinc-300">
             {onlineWorkers}/{totalWorkers} online
           </span>
         </div>
         <div className="flex items-center justify-between">
-          <span>stream</span>
+          <span>Updates</span>
           <span className="inline-flex items-center gap-1.5 text-zinc-300">
             <span className={`h-1.5 w-1.5 rounded-full ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
-            {wsConnected ? "live" : "poll"}
+            {wsConnected ? "Live" : "Polling"}
           </span>
         </div>
       </div>
@@ -103,7 +105,7 @@ export const Sidebar: React.FC<{
 
   return (
     <>
-      <aside className="hidden w-52 shrink-0 border-r border-[#232327] bg-[#0b0b0e] lg:block">
+      <aside className="hidden w-56 shrink-0 border-r border-[#232327] bg-[#0b0b0e] lg:block">
         {content}
       </aside>
       {mobileOpen && (

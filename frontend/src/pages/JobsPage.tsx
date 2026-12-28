@@ -19,10 +19,11 @@ const TASK_TYPES = [
 ];
 
 export const JobsPage: React.FC<{
+  startCreating?: boolean;
   initialJobId?: string | null;
   onSelectTask: (taskId: string) => void;
   onRefreshGlobal: () => void;
-}> = ({ initialJobId, onSelectTask, onRefreshGlobal }) => {
+}> = ({ startCreating = false, initialJobId, onSelectTask, onRefreshGlobal }) => {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [filter, setFilter] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string | null>(initialJobId || null);
@@ -33,7 +34,8 @@ export const JobsPage: React.FC<{
     verifications: VerificationRecord[];
     blockchain_tx: BlockchainTx | null;
   } | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(startCreating);
+  const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [form, setForm] = useState({
@@ -50,7 +52,8 @@ export const JobsPage: React.FC<{
       const list = await api.jobs(filter || undefined);
       setJobs(list);
       setError(null);
-      if (!selectedId && list.length > 0) setSelectedId(list[0].id);
+      setSelectedId(current => filter && !list.some(j => j.id === current)
+        ? list[0]?.id ?? null : current ?? list[0]?.id ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -71,30 +74,34 @@ export const JobsPage: React.FC<{
       setDetail(null);
       return;
     }
+    let active = true;
+    setDetail(null);
     const fetchDetail = () => {
       api
         .jobDetail(selectedId)
-        .then(setDetail)
+        .then(value => { if (active) setDetail(value); })
         .catch((err) => setError(err instanceof Error ? err.message : String(err)));
     };
     fetchDetail();
     const t = window.setInterval(fetchDetail, 2500);
-    return () => window.clearInterval(t);
+    return () => { active = false; window.clearInterval(t); };
   }, [selectedId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     setSubmitting(true);
+    setSubmitError("");
     setError(null);
     try {
       const created = await api.createJob(form);
       setCreateOpen(false);
+      setFilter("");
       setSelectedId(created.id);
-      await loadJobs();
+      if (!filter) await loadJobs();
       onRefreshGlobal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setSubmitError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
     }
@@ -135,7 +142,7 @@ export const JobsPage: React.FC<{
         </div>
         <button
           id="btn-new-job"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => { setSubmitError(""); setCreateOpen(true); }}
           className="inline-flex items-center gap-1.5 rounded-[5px] bg-zinc-100 px-3 py-1.5 text-xs font-medium text-zinc-950 transition-colors hover:bg-white"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -155,7 +162,7 @@ export const JobsPage: React.FC<{
           description="Submit a deterministic image-processing workload or launch the 100-task flagship demonstration."
           action={
             <button
-              onClick={() => setCreateOpen(true)}
+              onClick={() => { setSubmitError(""); setCreateOpen(true); }}
               className="rounded-[5px] bg-zinc-100 px-4 py-2 text-xs font-medium text-zinc-950 hover:bg-white"
             >
               Submit First Job
@@ -321,13 +328,14 @@ export const JobsPage: React.FC<{
         </div>
       )}
 
-      <Modal open={createOpen} title="Submit Approved Compute Job" onClose={() => setCreateOpen(false)}>
+      <Modal open={createOpen} title="New job" onClose={() => !submitting && setCreateOpen(false)}>
+        {submitError && <p role="alert" className="mb-3 text-sm text-red-300">{submitError}</p>}
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div>
             <label className="mb-1 block font-medium text-zinc-300">Job Title</label>
             <input
               type="text"
-              required
+              minLength={2} maxLength={160} required
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 text-zinc-100 focus:border-zinc-400 focus:outline-none"
@@ -356,7 +364,7 @@ export const JobsPage: React.FC<{
               <input
                 type="number"
                 min={1}
-                max={200}
+                max={500}
                 value={form.total_tasks}
                 onChange={(e) => setForm({ ...form, total_tasks: Number(e.target.value) })}
                 className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 font-mono text-zinc-100 focus:border-zinc-400 focus:outline-none"
@@ -367,7 +375,7 @@ export const JobsPage: React.FC<{
               <input
                 type="number"
                 min={1}
-                max={50}
+                max={100}
                 value={form.chunk_size}
                 onChange={(e) => setForm({ ...form, chunk_size: Number(e.target.value) })}
                 className="w-full rounded-[5px] border border-[#2e2e33] bg-[#09090b] px-3 py-2 font-mono text-zinc-100 focus:border-zinc-400 focus:outline-none"
@@ -377,7 +385,7 @@ export const JobsPage: React.FC<{
               <label className="mb-1 block font-medium text-zinc-300">Verify Rate</label>
               <input
                 type="number"
-                step={0.05}
+                step={0.01}
                 min={0}
                 max={1}
                 value={form.verification_sample_rate}
@@ -389,7 +397,7 @@ export const JobsPage: React.FC<{
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setCreateOpen(false)}
+              disabled={submitting} onClick={() => setCreateOpen(false)}
               className="rounded-[5px] border border-[#2e2e33] px-4 py-2 text-zinc-300 hover:bg-[#1a1a1f]"
             >
               Cancel

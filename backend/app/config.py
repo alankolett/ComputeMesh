@@ -67,8 +67,7 @@ class Settings(BaseSettings):
         explicit = (os.getenv("QUEUE_BACKEND") or "").strip()
         if explicit:
             return explicit.lower()
-        redis_url = (os.getenv("REDIS_URL") or "").strip()
-        if os.getenv("VERCEL") and not redis_url:
+        if os.getenv("VERCEL"):
             return "vercel"
         return (self.queue_backend or "redis").lower()
 
@@ -90,7 +89,7 @@ class Settings(BaseSettings):
         if self.app_env == "test":
             return False
         # Disable infinite background loop on Vercel serverless functions unless explicitly opted in.
-        if os.getenv("VERCEL"):
+        if os.getenv("VERCEL") or self.resolved_queue_backend == "vercel":
             return False
         return True
 

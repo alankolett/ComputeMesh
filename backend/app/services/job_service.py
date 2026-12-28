@@ -34,6 +34,17 @@ def create_job(
     is_demo: bool = False,
     demo_state: dict[str, Any] | None = None,
 ) -> Job:
+    if queue.name == "vercel-worker":
+        from fastapi import HTTPException
+        from app.models import Worker
+        from app.services.worker_service import restore_timed_workers
+
+        restore_timed_workers(db, queue)
+        available = db.scalars(select(Worker.id).where(
+            Worker.status == "online", Worker.simulated_disconnect.is_(False)
+        )).all()
+        if len(available) < (2 if is_demo else 1):
+            raise HTTPException(409, "Reconnect workers in Failure Lab before starting this job.")
     settings = get_settings()
     task_type = validate_task_type(req.task_type)
     clean_params = sanitize_task_parameters(task_type, req.parameters)
@@ -119,12 +130,6 @@ def create_job(
     db.commit()
     db.refresh(job)
 
-    # In Vercel Services mode (no external Redis), execute immediately via the bound `worker` service.
-    from app.queue.http_worker_adapter import drain_vercel_queue
-
-    drain_vercel_queue(db, queue)
-    db.refresh(job)
-
     broadcaster.publish(
         "job_created",
         {
@@ -136,6 +141,21 @@ def create_job(
             "is_demo": job.is_demo,
         },
     )
+    if is_demo and demo_state:
+        broadcaster.publish("demo_started", {
+            "job_id": job.id,
+            "total_tasks": job.total_tasks,
+            "target_worker_name": demo_state["target_worker_name"],
+            "disconnect_after_tasks": demo_state["disconnect_after_tasks"],
+            "active_workers": demo_state["active_workers_at_start"],
+        })
+
+    # In Vercel Services mode (no external Redis), execute immediately via the bound `worker` service.
+    from app.queue.http_worker_adapter import drain_vercel_queue
+
+    drain_vercel_queue(db, queue)
+    db.refresh(job)
+
     return job
 
 

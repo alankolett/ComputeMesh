@@ -7,7 +7,7 @@ export function connectEventStream(
 ): () => void {
   const configured = import.meta.env.VITE_WS_URL;
   // Vercel serverless functions do not maintain persistent WebSockets; fall back cleanly to polling.
-  if (!configured && window.location.hostname.endsWith(".vercel.app")) {
+  if (!configured && (import.meta.env.VITE_POLL_ONLY === "true" || window.location.hostname.endsWith(".vercel.app"))) {
     onStatusChange(false);
     return () => {};
   }

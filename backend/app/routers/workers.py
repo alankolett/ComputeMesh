@@ -26,6 +26,9 @@ router = APIRouter(prefix="/api/workers", tags=["workers"])
 
 @router.get("", response_model=list[WorkerOut])
 def list_workers(db: Session = Depends(get_db)) -> list[Worker]:
+    from app.services.worker_service import restore_timed_workers
+
+    restore_timed_workers(db, get_queue_adapter())
     return list(db.scalars(select(Worker).order_by(Worker.name)).all())
 
 

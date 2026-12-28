@@ -2,12 +2,14 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { StatusBadge } from "../components/StatusBadge";
 import { MetricCard } from "../components/MetricCard";
+import { timeAgo } from "../lib/format";
 import { App } from "../App";
 
 beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url.endsWith("/api/jobs")) return { ok: true, json: async () => [] };
       if (url.includes("/api/dashboard/overview")) {
         return {
           ok: true,
@@ -67,6 +69,18 @@ beforeEach(() => {
 });
 
 describe("ComputeMesh UI components", () => {
+  it("reads timestamps from SQLite as UTC", () => {
+    const now = new Date().toISOString();
+    expect(timeAgo(now.slice(0, -1))).toBe("just now");
+  });
+
+  it("opens a valid default job from the overview", async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByText("New job"));
+    const submit = await screen.findByRole("button", { name: "Enqueue Job" });
+    expect(submit.closest("form")?.checkValidity()).toBe(true);
+  });
+
   it("renders StatusBadge with normalized text", () => {
     render(<StatusBadge status="reverified_match" />);
     expect(screen.getByText(/reverified match/i)).toBeInTheDocument();

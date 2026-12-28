@@ -21,13 +21,20 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     let message = `Request failed (${res.status})`;
     try {
       const body = await res.json();
-      if (body.detail) message = String(body.detail);
+      if (Array.isArray(body.detail)) {
+        message = body.detail.map((issue: {loc: string[]; msg: string}) =>
+          issue.loc.slice(1).join(".") + " — " + issue.msg).join(", ");
+      } else if (body.detail) message = String(body.detail);
     } catch {
       // ignore non-json error body
     }
     throw new Error(message);
   }
-  return res.json() as Promise<T>;
+  try {
+    return await res.json() as T;
+  } catch {
+    throw new Error("Expected JSON from ComputeMesh. Check the API URL and proxy.");
+  }
 }
 
 export const api = {

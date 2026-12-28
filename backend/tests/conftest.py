@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,7 +10,10 @@ from fastapi.testclient import TestClient
 
 # Force isolated SQLite test database & test environment before importing app
 os.environ["APP_ENV"] = "test"
-os.environ.setdefault("DATABASE_URL", "sqlite:////tmp/test_computemesh.db")
+_test_dir = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = "sqlite:///" + (Path(_test_dir.name) / "test.db").as_posix()
+os.environ["QUEUE_BACKEND"] = "redis"
+os.environ.pop("VERCEL", None)
 os.environ["BLOCKCHAIN_ENABLED"] = "false"
 os.environ["WORKER_SHARED_SECRET"] = "test-worker-secret"
 
@@ -16,6 +21,13 @@ from app.database import Base, SessionLocal, engine
 from app.main import app
 from app.queue.base import QueueAdapter
 from app.queue import factory as queue_factory
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_database():
+    yield
+    engine.dispose()
+    _test_dir.cleanup()
 
 
 class FakeQueueAdapter(QueueAdapter):
